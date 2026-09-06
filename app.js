@@ -825,6 +825,11 @@ function sanitizePlainText(value, fallback) {
   return text || fallback;
 }
 
+function sanitizeNumericDraft(value) {
+  const text = typeof value === "number" || typeof value === "string" ? String(value).trim() : "";
+  return text && Number.isFinite(Number(text)) ? text : "";
+}
+
 function sanitizeIsoDate(value, fallback = "") {
   if (typeof value !== "string" || !value) return fallback;
   const parsed = new Date(value).getTime();
@@ -863,12 +868,9 @@ function sanitizeHistoryEntry(entry = {}) {
   const exercise = sanitizePlainText(entry.exercise, "Exercice");
   const series = sanitizePlainText(entry.series, "Serie 1");
   const kind = sanitizeExerciseKind(entry.kind, "isolation");
-  const { minReps, maxReps } = normalizeRepRange(
-    entry.minReps,
-    entry.maxReps,
-    kind,
-    series
-  );
+  // Widen future program targets only, never a completed set's original target.
+  const minReps = sanitizePositiveInteger(entry.minReps, 6, 1);
+  const maxReps = Math.max(minReps, sanitizePositiveInteger(entry.maxReps, minReps, 1));
   const reps = sanitizePositiveInteger(entry.reps, minReps, 1);
   const rest = sanitizePositiveInteger(entry.rest, 0, 0);
   const load = sanitizeLoadNumber(entry.load, null);
@@ -931,9 +933,9 @@ function sanitizeExerciseDataMap(exerciseData = {}) {
 function sanitizeCardioDraft(draft = {}) {
   return {
     type: CARDIO_TYPES[draft.type] ? draft.type : "walk-treadmill",
-    duration: String(draft.duration ?? "").trim(),
-    speed: String(draft.speed ?? "").trim(),
-    incline: String(draft.incline ?? "").trim(),
+    duration: sanitizeNumericDraft(draft.duration),
+    speed: sanitizeNumericDraft(draft.speed),
+    incline: sanitizeNumericDraft(draft.incline),
     note: sanitizePlainText(draft.note, ""),
     date: sanitizeDateInputValue(draft.date, getTodayDateInput()),
   };
@@ -965,10 +967,10 @@ function sanitizeCardioEntries(entries = []) {
 
 function sanitizeBodyDraft(draft = {}) {
   return {
-    weight: String(draft.weight ?? "").trim(),
-    waist: String(draft.waist ?? "").trim(),
-    arms: String(draft.arms ?? "").trim(),
-    thighs: String(draft.thighs ?? "").trim(),
+    weight: sanitizeNumericDraft(draft.weight),
+    waist: sanitizeNumericDraft(draft.waist),
+    arms: sanitizeNumericDraft(draft.arms),
+    thighs: sanitizeNumericDraft(draft.thighs),
     date: sanitizeDateInputValue(draft.date, getTodayDateInput()),
   };
 }
@@ -981,8 +983,8 @@ function sanitizeBodyProfile(profile = {}) {
   return {
     goal: allowedGoals.includes(profile.goal) ? profile.goal : "auto",
     sex: allowedSexes.includes(profile.sex) ? profile.sex : "male",
-    age: String(profile.age ?? "").trim(),
-    height: String(profile.height ?? "").trim(),
+    age: sanitizeNumericDraft(profile.age),
+    height: sanitizeNumericDraft(profile.height),
     activity: allowedActivities.includes(profile.activity) ? profile.activity : "moderate",
   };
 }
@@ -3422,15 +3424,20 @@ function getLastPerformance() {
 }
 
 function getCurrentAdvice() {
-  const reps = parseInt(state.repsInput, 10);
+  const reps = parseRepsInput();
   const active = getActiveExercise();
-  if (!active || Number.isNaN(reps) || reps <= 0) return null;
+  if (!active || reps === null) return null;
   return getAdvice(reps, active.minReps, active.maxReps, state.rpe);
 }
 
+function parseRepsInput(value = state.repsInput) {
+  const text = String(value ?? "").trim();
+  const reps = Number(text);
+  return /^\d+$/.test(text) && Number.isSafeInteger(reps) && reps > 0 ? reps : null;
+}
+
 function hasValidRepsInput() {
-  const reps = parseInt(state.repsInput, 10);
-  return Number.isInteger(reps) && reps > 0;
+  return parseRepsInput() !== null;
 }
 
 function setRepsInputValue(value) {
@@ -4543,7 +4550,8 @@ function getBodyProfileMeta() {
 }
 
 function getBodyProfileWeight() {
-  const latestWeight = sanitizeDecimalNumber(getLatestBodyMetric()?.weight, null, 20, 400);
+  const latestWeighIn = getSortedBodyMetrics().find((entry) => Number.isFinite(entry.weight));
+  const latestWeight = sanitizeDecimalNumber(latestWeighIn?.weight, null, 20, 400);
   if (Number.isFinite(latestWeight)) return latestWeight;
   return sanitizeDecimalNumber(state.bodyDraft.weight, null, 20, 400);
 }
@@ -5087,7 +5095,51 @@ function buildPersistedState() {
   };
 }
 
-function hydrateState(parsed = {}) {
+function validatePersistedState(data) {
+  const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const invalid = () => { throw new Error("Sauvegarde invalide ou incompatible"); };
+  if (!isRecord(data)) invalid();
+  const has = (key) => Object.prototype.hasOwnProperty.call(data, key);
+  if (!["program", "exerciseData", "history", "pendingSession", "cardioSessions", "bodyMetrics",
+    "sessionReviews", "onboardingCompleted"].some(has)) invalid();
+  if (has("schemaVersion") && (!Number.isInteger(data.schemaVersion) ||
+    data.schemaVersion < 1 || data.schemaVersion > STORAGE_SCHEMA_VERSION)) invalid();
+
+  for (const key of ["program", "exerciseData", "cycle", "timer", "cardioDraft", "bodyDraft",
+    "bodyProfile", "workoutReviewDraft"]) {
+    if (has(key) && !isRecord(data[key])) invalid();
+  }
+  const validDate = (entry) => typeof entry.date === "string" && Number.isFinite(Date.parse(entry.date));
+  const validSet = (entry) => typeof entry.day === "string" && typeof entry.exercise === "string" &&
+    entry.exercise.trim() && Number.isFinite(Number(entry.reps)) && Number(entry.reps) > 0 && validDate(entry);
+  const checks = {
+    history: validSet,
+    pendingSession: validSet,
+    cardioSessions: (entry) => Number.isFinite(Number(entry.duration)) && Number(entry.duration) > 0 && validDate(entry),
+    bodyMetrics: (entry) => validDate(entry) && ["weight", "waist", "arms", "thighs"].some((key) =>
+      entry[key] !== null && entry[key] !== "" && Number.isFinite(Number(entry[key]))),
+    sessionReviews: (entry) => typeof entry.day === "string" && validDate(entry),
+  };
+  for (const [key, check] of Object.entries(checks)) {
+    if (has(key) && (!Array.isArray(data[key]) || !data[key].every((entry) => isRecord(entry) && check(entry)))) invalid();
+  }
+  if (has("program") && (!Object.keys(data.program).length || !Object.values(data.program).every((day) =>
+    Array.isArray(day) && day.every((entry) => isRecord(entry) && typeof entry.exercise === "string" && entry.exercise.trim())))) invalid();
+  if (has("exerciseData") && !Object.values(data.exerciseData).every(isRecord)) invalid();
+}
+
+function hydrateState(parsed) {
+  validatePersistedState(parsed);
+  const previous = { ...state, storageMeta: { ...state.storageMeta } };
+  try {
+    applyPersistedState(parsed);
+  } catch (error) {
+    Object.assign(state, previous);
+    throw error;
+  }
+}
+
+function applyPersistedState(parsed) {
   state.program = sanitizeProgram(parsed.program);
   const inferredMeta = inferProgramTemplateMeta(state.program);
   state.programTemplateId =
@@ -5127,7 +5179,7 @@ function hydrateState(parsed = {}) {
     ? parsed.programEditorDay
     : state.day;
   state.currentIndex = Math.min(
-    parsed.currentIndex || 0,
+    sanitizePositiveInteger(parsed.currentIndex, 0, 0),
     Math.max(0, (state.program[state.day] || []).length - 1)
   );
   state.timer = sanitizeTimerState(parsed.timer);
@@ -5135,8 +5187,9 @@ function hydrateState(parsed = {}) {
   state.restAlertVisible = Boolean(parsed.restAlertVisible);
   state.restSoundEnabled = parsed.restSoundEnabled ?? true;
   state.restVibrationEnabled = parsed.restVibrationEnabled ?? true;
-  state.rpe = parsed.rpe ?? 8;
-  state.repsInput = parsed.repsInput || "";
+  state.rpe = sanitizeDecimalNumber(parsed.rpe, 8, 6, 10);
+  const restoredReps = parseRepsInput(parsed.repsInput ?? "");
+  state.repsInput = restoredReps === null ? "" : String(restoredReps);
   state.showPlates = Boolean(parsed.showPlates);
   state.focusWorkoutMode = Boolean(parsed.focusWorkoutMode);
   state.workoutFinished = Boolean(parsed.workoutFinished);
@@ -5164,6 +5217,7 @@ function hydrateState(parsed = {}) {
   state.storageMeta.lastExportedAt = typeof parsed.lastExportedAt === "string" ? parsed.lastExportedAt : "";
   state.storageMeta.exportCount = sanitizePositiveInteger(parsed.backupExportCount, 0, 0);
   state.storageMeta.saveError = "";
+  state.storageMeta.recoveryBlocked = false;
 
   const savedRestProfileVersion = sanitizePositiveInteger(
     parsed.restProfileVersion,
@@ -5189,8 +5243,22 @@ function hydrateState(parsed = {}) {
 }
 
 function saveState() {
-  const payload = buildPersistedState();
-  const serialized = JSON.stringify(payload);
+  // Keep unreadable originals intact until an explicit import or reset.
+  if (state.storageMeta.recoveryBlocked) {
+    syncStorageWarning();
+    return false;
+  }
+  let payload;
+  let serialized;
+  try {
+    payload = buildPersistedState();
+    serialized = JSON.stringify(payload);
+  } catch (error) {
+    console.error("Erreur preparation sauvegarde", error);
+    state.storageMeta.saveError = "Sauvegarde locale impossible";
+    syncStorageWarning();
+    return false;
+  }
   let mainSaved = false;
   let backupSaved = false;
 
@@ -5208,25 +5276,37 @@ function saveState() {
     console.error("Erreur sauvegarde backup local", error);
   }
 
-  state.storageMeta.lastSavedAt = payload.savedAt;
+  if (mainSaved || backupSaved) state.storageMeta.lastSavedAt = payload.savedAt;
   state.storageMeta.backupAvailable = backupSaved || Boolean(readStorageItemSafely(STORAGE_BACKUP_KEY));
 
   if (mainSaved && backupSaved) {
     state.storageMeta.saveError = "";
-    return;
-  }
-
-  if (mainSaved) {
+  } else if (mainSaved) {
     state.storageMeta.saveError = "Backup local indisponible";
-    return;
-  }
-
-  if (backupSaved) {
+  } else if (backupSaved) {
     state.storageMeta.saveError = "Sauvegarde principale indisponible";
-    return;
+  } else {
+    state.storageMeta.saveError = "Sauvegarde locale incomplete";
   }
+  syncStorageWarning();
+  return mainSaved || backupSaved;
+}
 
-  state.storageMeta.saveError = "Sauvegarde locale incomplete";
+function renderStorageWarning() {
+  if (!state.storageMeta.saveError) return "";
+  if (state.storageMeta.recoveryBlocked) {
+    return `<p class="storage-warning">Les copies locales ne sont pas lisibles. Les originaux sont conserves,
+      mais les nouvelles modifications ne seront pas sauvegardees. Importe une sauvegarde depuis Config.</p>`;
+  }
+  return `<p class="storage-warning">${state.storageMeta.saveError}. Par precaution, ne ferme pas l'app :
+    exporte tes donnees depuis Config, Sauvegardes.</p>`;
+}
+
+function syncStorageWarning() {
+  const warning = document.getElementById("storage-warning");
+  if (!warning) return;
+  warning.innerHTML = renderStorageWarning();
+  warning.hidden = !state.storageMeta.saveError;
 }
 
 function readStorageItemSafely(key) {
@@ -5242,38 +5322,36 @@ function restoreState() {
   try {
     const raw = readStorageItemSafely(STORAGE_KEY);
     const backupRaw = readStorageItemSafely(STORAGE_BACKUP_KEY);
-    let parsed = null;
-    let recoveredFromBackup = false;
-
     state.storageMeta.backupAvailable = Boolean(backupRaw);
-
-    if (raw) {
+    const candidates = [];
+    for (const [value, recoveredFromBackup] of [[raw, false], [backupRaw, true]]) {
+      if (!value) continue;
       try {
-        parsed = JSON.parse(raw);
+        const parsed = JSON.parse(value);
+        validatePersistedState(parsed);
+        candidates.push({ parsed, recoveredFromBackup, savedAt: Date.parse(parsed.savedAt) || 0 });
       } catch (error) {
-        console.error("Erreur lecture stockage principal", error);
+        console.error("Copie locale illisible", error);
       }
     }
-
-    if (!parsed && backupRaw) {
+    // A failed primary write can leave the backup newer than the primary.
+    candidates.sort((left, right) => right.savedAt - left.savedAt);
+    for (const candidate of candidates) {
       try {
-        parsed = JSON.parse(backupRaw);
-        recoveredFromBackup = true;
+        hydrateState(candidate.parsed);
+        state.storageMeta.recoveredFromBackup = candidate.recoveredFromBackup;
+        saveState();
+        return;
       } catch (error) {
-        console.error("Erreur lecture backup local", error);
+        console.error("Restauration locale impossible", error);
       }
     }
-
-    if (!parsed) return;
-
-    hydrateState(parsed);
-    state.storageMeta.lastSavedAt = typeof parsed.savedAt === "string" ? parsed.savedAt : "";
-    state.storageMeta.lastExportedAt = typeof parsed.lastExportedAt === "string" ? parsed.lastExportedAt : "";
-    state.storageMeta.exportCount = sanitizePositiveInteger(parsed.backupExportCount, 0, 0);
-    state.storageMeta.recoveredFromBackup = recoveredFromBackup;
-    state.storageMeta.backupAvailable = true;
-    state.storageMeta.saveError = "";
-    saveState();
+    if (raw || backupRaw) {
+      state.storageMeta.saveError = "Lecture locale impossible";
+      state.storageMeta.recoveryBlocked = true;
+      state.onboardingCompleted = true;
+      state.installHintDismissed = true;
+    }
   } catch (error) {
     console.error("Erreur localStorage", error);
     state.storageMeta.saveError = "Lecture locale impossible";
@@ -5316,13 +5394,24 @@ function resetWorkoutState() {
   state.timerTotalSeconds = 0;
   state.timerEndsAt = 0;
   state.workoutFinished = false;
+  state.restAlertVisible = false;
+  state.workoutSectionFilter = "all";
   state.pendingAdvance = null;
   state.workoutStartedAt = "";
   clearScheduledRestSound();
 }
 
-function startWorkoutDay(day) {
+function startWorkoutDay(day, { restart = false } = {}) {
   if (!getProgramDays().includes(day)) return;
+  if (hasWorkoutInProgress()) {
+    if (day === state.day && !restart) {
+      state.screen = "workout";
+      saveState();
+      renderApp();
+      return;
+    }
+    if (!window.confirm("Abandonner la seance en cours et en commencer une nouvelle ? Les series non enregistrees seront perdues.")) return;
+  }
   state.day = day;
   state.pendingSession = [];
   resetWorkoutState();
@@ -5357,8 +5446,8 @@ function scrollDashboardProgressChartIntoView() {
 
 function handleValidation() {
   const active = getActiveExercise();
-  const reps = parseInt(state.repsInput, 10);
-  if (!active || Number.isNaN(reps) || reps <= 0) return;
+  const reps = parseRepsInput();
+  if (!active || state.workoutFinished || reps === null) return;
   if (!state.workoutStartedAt) {
     state.workoutStartedAt = new Date().toISOString();
   }
@@ -5434,6 +5523,9 @@ function finalizeWorkout() {
   state.selectedChartKey = state.pendingSession[state.pendingSession.length - 1]?.key || "";
   state.pendingSession = [];
   state.workoutFinished = false;
+  state.timer = { seconds: 0, active: false };
+  state.restAlertVisible = false;
+  clearScheduledRestSound();
   state.timerTotalSeconds = 0;
   state.timerEndsAt = 0;
   state.workoutStartedAt = "";
@@ -5444,6 +5536,7 @@ function finalizeWorkout() {
 }
 
 function clearAllData() {
+  if (!window.confirm("Effacer definitivement toutes tes donnees, programmes et seances ? Exporte une sauvegarde avant de continuer.")) return;
   localStorage.removeItem(STORAGE_KEY);
   localStorage.removeItem(STORAGE_BACKUP_KEY);
   state.program = createProgramCopy();
@@ -5594,7 +5687,15 @@ async function importBackupFromFile(file) {
   try {
     const raw = await file.text();
     const parsed = JSON.parse(raw);
-    const nextState = parsed?.data && typeof parsed.data === "object" ? parsed.data : parsed;
+    const isEnvelope = parsed !== null && typeof parsed === "object" &&
+      Object.prototype.hasOwnProperty.call(parsed, "data");
+    if (isEnvelope && ((parsed.source !== undefined && parsed.source !== "elite-train-iphone") ||
+      (parsed.version !== undefined && (!Number.isInteger(parsed.version) || parsed.version < 1 ||
+        parsed.version > STORAGE_SCHEMA_VERSION)))) {
+      throw new Error("Sauvegarde incompatible");
+    }
+    const nextState = isEnvelope ? parsed.data : parsed;
+    validatePersistedState(nextState);
     const importedState = {
       ...nextState,
       lastExportedAt:
@@ -5606,18 +5707,16 @@ async function importBackupFromFile(file) {
       backupExportCount: sanitizePositiveInteger(nextState?.backupExportCount, 1, 0),
     };
 
-    if (!nextState || typeof nextState !== "object") {
-      throw new Error("Backup invalide");
-    }
-
     if (!window.confirm("Importer ce backup et remplacer les donnees actuelles ?")) {
       return;
     }
 
     hydrateState(importedState);
-    saveState();
+    clearScheduledRestSound();
+    const saved = saveState();
     renderApp();
-    window.alert("Backup importe avec succes.");
+    window.alert(saved ? "Backup importe avec succes." :
+      "Import charge en memoire, mais la sauvegarde locale a echoue. Ne ferme pas l'app et conserve ton fichier de backup.");
   } catch (error) {
     window.alert("Impossible d'importer ce backup.");
   }
@@ -6211,6 +6310,8 @@ function renderOnboardingOverlay() {
 
 function hasWorkoutInProgress() {
   return (
+    Boolean(state.workoutStartedAt) ||
+    Boolean(String(state.repsInput || "").trim()) ||
     state.pendingSession.length > 0 ||
     state.currentIndex > 0 ||
     state.workoutFinished ||
@@ -6259,6 +6360,7 @@ function resetCurrentLoad() {
 }
 
 function discardWorkoutProgress() {
+  if (hasWorkoutInProgress() && !window.confirm("Abandonner la seance en cours ? Les series non enregistrees seront perdues.")) return;
   state.pendingSession = [];
   resetWorkoutState();
   state.screen = "dashboard";
@@ -9722,9 +9824,7 @@ function bindEvents() {
       }
 
       if (action === "restart-workout") {
-        state.pendingSession = [];
-        state.workoutFinished = false;
-        startWorkoutDay(state.day);
+        startWorkoutDay(state.day, { restart: true });
       }
 
       if (action === "resume-workout") {
@@ -12179,6 +12279,7 @@ function renderApp() {
       ${renderPwaUpdateBanner()}
 
       <main class="app-width page">
+        <div id="storage-warning" role="status" ${state.storageMeta.saveError ? "" : "hidden"}>${renderStorageWarning()}</div>
         ${renderBody()}
       </main>
 

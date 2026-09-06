@@ -1,70 +1,48 @@
-const CACHE_NAME = "elite-train-iphone-cache-v109";
+const CACHE_PREFIX = `elite-train-iphone:${self.registration.scope}:`;
+const CACHE_NAME = `${CACHE_PREFIX}v110`;
 const APP_ASSETS = [
-  "./",
-  "./index.html",
-  "./index.html?v=109",
-  "./styles.css?v=109",
-  "./app.js?v=109",
-  "./manifest.webmanifest?v=109",
-  "./icon.svg?v=109",
-  "./assets/push-card.svg",
-  "./assets/pull-card.svg",
-  "./assets/legs-card.svg",
-  "./assets/upper-card.svg",
+  "./", "./index.html", "./index.html?v=110",
+  "./styles.css?v=110", "./app.js?v=110",
+  "./manifest.webmanifest?v=110", "./icon.svg?v=110",
+  "./assets/push-card.svg", "./assets/pull-card.svg",
+  "./assets/legs-card.svg", "./assets/upper-card.svg",
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS))
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_ASSETS)));
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    ).then(() => self.clients.claim())
-  );
+  // Clean only this installation's caches, after its full precache succeeds.
+  event.waitUntil(caches.keys().then((keys) => Promise.all(
+    keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+      .map((key) => caches.delete(key))
+  )).then(() => self.clients.claim()));
 });
 
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "SKIP_WAITING") {
-    self.skipWaiting();
-  }
+  if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+  if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
+  const isDocument = event.request.mode === "navigate" ||
+    (event.request.headers.get("accept") || "").includes("text/html");
 
-  const accept = event.request.headers.get("accept") || "";
-  const isDocumentRequest =
-    event.request.mode === "navigate" || accept.includes("text/html");
-
-  if (isDocumentRequest) {
-    event.respondWith(
-      fetch(event.request)
-        .then((response) => response)
-        .catch(async () => {
-          const cachedRequest = await caches.match(event.request);
-          if (cachedRequest) return cachedRequest;
-          return (
-            (await caches.match("./index.html?v=109")) ||
-            (await caches.match("./index.html")) ||
-            (await caches.match("./"))
-          );
-        })
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).catch(() => Response.error());
-    })
-  );
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    if (isDocument) {
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) return response;
+        const fallback = await cache.match("./index.html?v=110");
+        return fallback || response;
+      } catch (_) {
+        return (await cache.match("./index.html?v=110")) || Response.error();
+      }
+    }
+    const cached = await cache.match(event.request);
+    if (cached) return cached;
+    return fetch(event.request).catch(() => Response.error());
+  })());
 });
