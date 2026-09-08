@@ -388,6 +388,8 @@ let pwaRegistration = null;
 let pwaUpdateReady = false;
 let pwaUpdateDismissed = false;
 let pwaReloadOnControllerChange = false;
+let workoutFeedback = null;
+let workoutFeedbackTimeoutId = null;
 
 function createProgramCopy() {
   return applyRecommendedRestProfile(
@@ -3675,6 +3677,7 @@ function reopenLastPendingSet(prefill = false) {
   const lastEntry = state.pendingSession.pop();
   if (!lastEntry) return;
 
+  clearWorkoutFeedback();
   clearScheduledRestSound();
   state.day = lastEntry.day;
   state.screen = "workout";
@@ -3699,6 +3702,50 @@ function reopenLastPendingSet(prefill = false) {
 
 function getLastPendingEntry() {
   return state.pendingSession[state.pendingSession.length - 1] || null;
+}
+
+function clearWorkoutFeedback() {
+  window.clearTimeout(workoutFeedbackTimeoutId);
+  workoutFeedbackTimeoutId = null;
+  workoutFeedback = null;
+}
+
+function hasCurrentWorkoutFeedback() {
+  return Boolean(workoutFeedback && state.screen === "workout"
+    && workoutFeedback.entry === getLastPendingEntry()
+    && workoutFeedback.expiresAt > Date.now());
+}
+
+function syncWorkoutFeedbackUI() {
+  const visible = hasCurrentWorkoutFeedback();
+  if (!visible) clearWorkoutFeedback();
+  const identity = document.querySelector(".app-header__identity");
+  const branding = document.querySelector(".app-header__branding");
+  const feedback = document.getElementById("workout-feedback");
+  if (!identity || !branding || !feedback) return;
+
+  identity.classList.toggle("has-feedback", visible);
+  branding.setAttribute("aria-hidden", String(visible));
+  feedback.hidden = !visible;
+  feedback.classList.toggle("is-warning", visible && !workoutFeedback.saved);
+  feedback.querySelector("[role='status']").textContent = visible
+    ? (workoutFeedback.saved ? "Serie validee" : "Non sauvegardee") : "";
+}
+
+function showWorkoutFeedback(saved) {
+  clearWorkoutFeedback();
+  workoutFeedback = { entry: getLastPendingEntry(), saved, expiresAt: Date.now() + 6000 };
+  // Update only the header on expiry: a full render would interrupt reps entry.
+  workoutFeedbackTimeoutId = window.setTimeout(syncWorkoutFeedbackUI, 6000);
+}
+
+function undoValidatedSet() {
+  if (!hasCurrentWorkoutFeedback()) {
+    syncWorkoutFeedbackUI();
+    return;
+  }
+  reopenLastPendingSet(true);
+  scrollWorkoutViewToTop();
 }
 
 function getWorkoutDurationMinutes() {
@@ -5385,6 +5432,7 @@ function seedPreviewData() {
 }
 
 function resetWorkoutState() {
+  clearWorkoutFeedback();
   state.currentIndex = 0;
   state.repsInput = "";
   state.rpe = 8;
@@ -5492,7 +5540,8 @@ function handleValidation() {
     state.currentIndex += 1;
   }
 
-  saveState();
+  const saved = saveState();
+  showWorkoutFeedback(saved);
   renderApp();
   scrollWorkoutViewToTop();
 }
@@ -7104,6 +7153,7 @@ function getDaySummary(day) {
 }
 
 function getDayTheme(day) {
+  const dayName = String(day || "").toLowerCase();
   const accentDay = resolveDayThemeKey(day);
   const themes = {
     Push: {
@@ -7166,7 +7216,7 @@ function getDayTheme(day) {
     };
   }
 
-  if (String(day || "").toLowerCase().includes("chest") || String(day || "").toLowerCase().includes("back")) {
+  if (dayName.includes("chest") && dayName.includes("back")) {
     return {
       ...themes.Push,
       subtitle: "Pecs - dos",
@@ -7174,6 +7224,26 @@ function getDayTheme(day) {
       badge: "Hybride",
       mark: "C/B",
       accentDay: "Push",
+    };
+  }
+
+  if (dayName.includes("chest")) {
+    return {
+      ...themes.Push,
+      subtitle: "Focus pectoraux",
+      cue: "Developpes et ecartes controles",
+      badge: "Pecs",
+      mark: "PEC",
+    };
+  }
+
+  if (dayName.includes("back")) {
+    return {
+      ...themes.Pull,
+      subtitle: "Focus dos",
+      cue: "Tirages et amplitude controlee",
+      badge: "Dos",
+      mark: "DOS",
     };
   }
 
@@ -9819,6 +9889,10 @@ function bindEvents() {
         reopenLastPendingSet(false);
       }
 
+      if (action === "undo-validated-set") {
+        undoValidatedSet();
+      }
+
       if (action === "finalize-workout") {
         finalizeWorkout();
       }
@@ -11153,18 +11227,20 @@ function renderWorkout() {
         </div>
         <div class="workout-shell__tools">
           <button
-            class="icon-button ${state.focusWorkoutMode ? "is-active" : ""}"
+            class="icon-button workout-tool-button ${state.focusWorkoutMode ? "is-active" : ""}"
             data-action="toggle-focus-workout"
             aria-label="${state.focusWorkoutMode ? "Quitter le mode focus" : "Activer le mode focus"}"
+            aria-pressed="${state.focusWorkoutMode}"
           >
-            ${state.focusWorkoutMode ? "FOC" : "ZEN"}
+            Focus
           </button>
           <button
-            class="icon-button ${state.showPlates ? "is-active" : ""}"
+            class="icon-button workout-tool-button ${state.showPlates ? "is-active" : ""}"
             data-action="toggle-plates"
             aria-label="${state.showPlates ? "Masquer les disques" : "Afficher les disques"}"
+            aria-pressed="${state.showPlates}"
           >
-            ${state.showPlates ? "KG" : "DB"}
+            Disques
           </button>
         </div>
       </div>
@@ -11199,7 +11275,7 @@ function renderWorkout() {
           ? `
             ${state.showPlates ? renderPlateView(settings) : renderWeightView(settings, active, last, isFocusMode)}
 
-            <div class="stack-md workout-entry-panel workout-entry-panel--sticky">
+            <div class="stack-md workout-entry-panel">
               <div class="workout-entry-row">
                 <div class="field-wrap workout-entry-field">
                   <label class="label" for="reps-input">Reps</label>
@@ -12254,9 +12330,16 @@ function renderApp() {
     <div class="app-shell ${hideBottomNav ? "app-shell--focus" : ""}">
       <header class="app-header">
         <div class="app-width app-header__inner">
-          <div>
-            <h1 class="brand">ELITE<span class="brand__accent">TRAIN</span></h1>
-            <div class="screen-kicker">${screenMeta.kicker} - ${state.day}</div>
+          <div class="app-header__identity">
+            <div class="app-header__branding">
+              <h1 class="brand">ELITE<span class="brand__accent">TRAIN</span></h1>
+              <div class="screen-kicker">${screenMeta.kicker} - ${state.day}</div>
+            </div>
+            <div id="workout-feedback" class="workout-feedback" hidden>
+              <span role="status" aria-live="polite" aria-atomic="true"></span>
+              <button class="workout-feedback__undo" data-action="undo-validated-set"
+                aria-label="Annuler la serie validee">Annuler</button>
+            </div>
           </div>
 
           <button
@@ -12313,6 +12396,7 @@ function renderApp() {
   `;
 
   bindEvents();
+  syncWorkoutFeedbackUI();
   dismissBootSplash();
 }
 
