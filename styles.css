@@ -5028,6 +5028,12 @@ select:focus-visible {
   font-size: 11px;
 }
 
+.workout-shell__tools .workout-tool-button.is-active {
+  background: rgba(22, 196, 127, 0.16);
+  border-color: rgba(22, 196, 127, 0.4);
+  color: #9af0c7;
+}
+
 .workout-shell__hero-copy {
   display: grid;
   gap: 6px;
@@ -5064,6 +5070,7 @@ select:focus-visible {
 
 .workout-shell__cue-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -5093,6 +5100,55 @@ select:focus-visible {
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 24px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.018));
+}
+
+.workout-position {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 12px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.equipment-panel .select,
+.equipment-panel .input {
+  width: 100%;
+  min-width: 0;
+}
+
+.equipment-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.equipment-options summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.equipment-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 12px;
+}
+
+.equipment-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
+
+.equipment-load-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
 }
 
 .workout-entry-field .label {

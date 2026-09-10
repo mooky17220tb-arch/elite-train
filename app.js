@@ -312,6 +312,18 @@ const PROGRAM_EDITOR_SECTION_FILTERS = [
   { key: "actions", label: "Actions" },
 ];
 
+const LOAD_EQUIPMENT_PROFILES = {
+  generic: "Autre machine / charge libre",
+  dumbbell: "Halteres - pas de 1,5 kg",
+  barbell: "Barre libre avec disques",
+  "ft2-pulley": "Inspire FT2 - une poulie",
+  "ft2-stack": "Inspire FT2 - poids choisi sur une colonne",
+  "ft2-dual": "Inspire FT2 - deux cables reunis",
+  "ft2-smith": "Inspire FT2 - barre guidee",
+  "ft2-smith-x2": "Inspire FT2 - barre avec multiplicateur",
+};
+const POUNDS_TO_KG = 0.45359237;
+
 const state = {
   screen: "dashboard",
   day: "Push",
@@ -329,6 +341,7 @@ const state = {
   settingsSection: "",
   cycle: createDefaultCycle(),
   exerciseData: {},
+  loadEquipment: {},
   history: [],
   cardioSessions: [],
   bodyMetrics: [],
@@ -897,6 +910,8 @@ function sanitizeHistoryEntry(entry = {}) {
     rpe,
     rest,
     date,
+    ...(entry.loadEquipment && Object.hasOwn(LOAD_EQUIPMENT_PROFILES, entry.loadEquipment.profile)
+      ? { loadEquipment: sanitizeLoadEquipment(entry.loadEquipment) } : {}),
   };
 }
 
@@ -3155,7 +3170,7 @@ function getIncrement(kind) {
   return {
     barbell: 2.5,
     machine: 2.5,
-    dumbbell: 2,
+    dumbbell: 1.5,
     isolation: 1,
   }[kind] ?? 1;
 }
@@ -3164,7 +3179,7 @@ function getMinimumLoad(kind) {
   return {
     barbell: 20,
     machine: 2.5,
-    dumbbell: 2,
+    dumbbell: 1.5,
     isolation: 1,
   }[kind] ?? 0;
 }
@@ -3184,6 +3199,119 @@ function roundToIncrement(value, increment, mode = "nearest") {
       : Math.round(ratio);
 
   return Math.round(rounded * increment * 100) / 100;
+}
+
+function sanitizeLoadEquipment(value = {}) {
+  return {
+    profile: Object.hasOwn(LOAD_EQUIPMENT_PROFILES, value?.profile) ? value.profile : "generic",
+    barWeight: sanitizeDecimalNumber(value?.barWeight, 20, 1, 50),
+    ft2Plates: value?.ft2Plates === 21 ? 21 : 16,
+    ft2AddOn: value?.ft2AddOn === true,
+  };
+}
+
+function sanitizeLoadEquipmentMap(value = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key, item]) => key.startsWith("[") && key.length <= 500
+      && item && Object.hasOwn(LOAD_EQUIPMENT_PROFILES, item.profile))
+    .map(([key, item]) => [key, sanitizeLoadEquipment(item)]));
+}
+
+function getLoadEquipmentKey(entry = getActiveExercise(), day = entry?.day || state.day) {
+  return JSON.stringify([day, entry?.exercise || "", entry?.kind || ""]);
+}
+
+function getLoadEquipment(entry = getActiveExercise(), day = entry?.day || state.day) {
+  const saved = state.loadEquipment[getLoadEquipmentKey(entry, day)];
+  if (saved) return sanitizeLoadEquipment(saved);
+  const name = String(entry?.exercise || "").toLowerCase();
+  const profile = entry?.kind === "dumbbell" || name.includes("haltere") ? "dumbbell"
+    : /smith|barre guidee/.test(name) ? "ft2-smith"
+    : /poulie|cable/.test(name) ? "ft2-pulley"
+    : entry?.kind === "barbell" ? "barbell" : "generic";
+  return sanitizeLoadEquipment({ profile });
+}
+
+function isFt2Equipment(equipment) {
+  return equipment.profile.startsWith("ft2-");
+}
+
+function getFt2Loads(equipment) {
+  if (!isFt2Equipment(equipment)) return [];
+  // FT2: 15 lb head assembly + 15 (or 20) 10 lb plates; pulleys are 2:1.
+  // Smith combines both stacks; its multiplier doubles cable resistance, not the 20 lb bar.
+  const smith = equipment.profile.startsWith("ft2-smith");
+  const factor = equipment.profile === "ft2-pulley" ? 0.5
+    : equipment.profile === "ft2-smith-x2" ? 2 : 1;
+  const bar = smith ? 20 : 0;
+  const toKg = (lbs) => Math.round(lbs * POUNDS_TO_KG * 100) / 100;
+  const loads = smith ? [{ load: toKg(bar), label: "Barre seule" }] : [];
+  for (let pin = 1; pin <= equipment.ft2Plates; pin += 1) {
+    for (const extra of equipment.ft2AddOn ? [0, 5] : [0]) {
+      const stack = 15 + (pin - 1) * 10 + extra;
+      loads.push({ load: toKg(bar + stack * factor),
+        label: `${["ft2-pulley", "ft2-stack"].includes(equipment.profile) ? `Cran ${pin}` : `Crans ${pin} / ${pin}`}${extra ? " + appoint 5 lb" : ""}` });
+    }
+  }
+  return loads;
+}
+
+function getSteppedLoad(load, direction, entry, equipment = getLoadEquipment(entry)) {
+  if (!isNumericLoad(load)) return load;
+  if (isFt2Equipment(equipment)) {
+    const loads = getFt2Loads(equipment);
+    // An old charge may use a different convention. Do not clamp it silently to the FT2 maximum.
+    if (load > loads[loads.length - 1].load + 0.01) return load;
+    const next = direction === "up" ? loads.find((item) => item.load > load + 0.005)
+      : loads.slice().reverse().find((item) => item.load < load - 0.005);
+    return next?.load ?? load;
+  }
+  const step = equipment.profile === "dumbbell" ? 1.5
+    : equipment.profile === "barbell" ? 2.5 : getIncrement(entry.kind);
+  const minimum = equipment.profile === "dumbbell" ? 1.5
+    : equipment.profile === "barbell" ? equipment.barWeight : getMinimumLoad(entry.kind);
+  const next = Math.round((load + (direction === "up" ? step : -step)) * 100) / 100;
+  return direction === "up" ? Math.max(load, next) : Math.min(load, Math.max(minimum, next));
+}
+
+function getReducedLoad(load, entry, equipment) {
+  if (!isNumericLoad(load)) return load;
+  if (isFt2Equipment(equipment)) {
+    const loads = getFt2Loads(equipment);
+    if (load > loads[loads.length - 1].load + 0.01) return load;
+    const next = loads.slice().reverse().find((item) => item.load <= load * 0.95 + 0.005);
+    return Math.min(load, next?.load ?? loads[0].load);
+  }
+  const step = equipment.profile === "dumbbell" ? 1.5
+    : equipment.profile === "barbell" ? 2.5 : getIncrement(entry.kind);
+  const minimum = equipment.profile === "dumbbell" ? 1.5
+    : equipment.profile === "barbell" ? equipment.barWeight : getMinimumLoad(entry.kind);
+  const steps = Math.max(1, Math.ceil((load * 0.05 - 1e-9) / step));
+  return Math.min(load, Math.max(minimum, Math.round((load - steps * step) * 100) / 100));
+}
+
+function updateLoadEquipment(field, value) {
+  const active = getActiveExercise();
+  if (!active || !["profile", "barWeight", "ft2Plates", "ft2AddOn"].includes(field)) return;
+  const current = getLoadEquipment(active);
+  const optionsOpen = document.querySelector(".equipment-options")?.open;
+  state.loadEquipment[getLoadEquipmentKey(active)] = sanitizeLoadEquipment({ ...current, [field]: value });
+  saveState();
+  renderApp();
+  const options = document.querySelector(".equipment-options");
+  if (options && optionsOpen) options.open = true;
+}
+
+function applyEquipmentLoad(value) {
+  const active = getActiveExercise();
+  const load = sanitizeLoadNumber(value);
+  if (!active || load === null) return;
+  const equipment = getLoadEquipment(active);
+  if (isFt2Equipment(equipment) && !getFt2Loads(equipment).some((item) => item.load === load)) return;
+  state.exerciseData[getExerciseKey()] = { ...getCurrentSettings(), load, loadLabel: `${load} kg` };
+  saveState();
+  renderApp();
 }
 
 function getAdvice(reps, minReps, maxReps, rpe) {
@@ -3238,17 +3366,12 @@ function getPendingAdviceSummary() {
   const counts = { progress: 0, hold: 0, reduce: 0 };
 
   state.pendingSession.forEach((entry) => {
-    const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
+    const advice = getLoadAdvice(entry);
     counts[advice.type] += 1;
   });
 
   const latestEntry = state.pendingSession[state.pendingSession.length - 1];
-  const latestAdvice = getAdvice(
-    latestEntry.reps,
-    latestEntry.minReps,
-    latestEntry.maxReps,
-    latestEntry.rpe
-  );
+  const latestAdvice = getLoadAdvice(latestEntry);
 
   return {
     counts,
@@ -3301,18 +3424,17 @@ function getNextLoadSettingsFromEntry(entry) {
   const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
   let nextLoad = entry.load;
   let deload = false;
-  const increment = getIncrement(entry.kind);
-  const minimumLoad = getMinimumLoad(entry.kind);
+  // Legacy records keep their original convention; new records snapshot the selected equipment.
+  const equipment = entry.loadEquipment ? sanitizeLoadEquipment(entry.loadEquipment)
+    : sanitizeLoadEquipment({ profile: entry.kind === "dumbbell" ? "dumbbell"
+      : entry.kind === "barbell" ? "barbell" : "generic" });
 
   if (advice.action === "Augmenter" && isNumericLoad(entry.load)) {
-    nextLoad = roundToIncrement(entry.load + increment, increment);
+    nextLoad = getSteppedLoad(entry.load, "up", entry, equipment);
   }
 
   if (advice.action === "Baisser 5%" && isNumericLoad(entry.load)) {
-    nextLoad = Math.max(
-      minimumLoad,
-      roundToIncrement(entry.load * 0.95, increment, "down")
-    );
+    nextLoad = getReducedLoad(entry.load, entry, equipment);
     deload = true;
   }
 
@@ -3348,6 +3470,13 @@ function recomputeExerciseDataForKey(key) {
 
 function migrateExerciseIdentity(day, previousEntry, nextEntry) {
   if (!previousEntry || !nextEntry) return;
+
+  const oldEquipmentKey = getLoadEquipmentKey(previousEntry, day);
+  const newEquipmentKey = getLoadEquipmentKey(nextEntry, day);
+  if (previousEntry.kind === nextEntry.kind && state.loadEquipment[oldEquipmentKey]
+    && !state.loadEquipment[newEquipmentKey]) {
+    state.loadEquipment[newEquipmentKey] = { ...state.loadEquipment[oldEquipmentKey] };
+  }
 
   const oldKey = buildExerciseKey(day, previousEntry.exercise, previousEntry.series);
   const newKey = buildExerciseKey(day, nextEntry.exercise, nextEntry.series);
@@ -3398,6 +3527,21 @@ function getExercises() {
   return state.program[state.day] || [];
 }
 
+function getWorkoutPosition(entries = getExercises(), index = state.currentIndex) {
+  const active = entries[index];
+  if (!active) return { exerciseLabel: "", seriesLabel: "" };
+  const activation = isActivationEntry(active);
+  const phase = entries.map((entry, position) => ({ entry, position }))
+    .filter(({ entry }) => isActivationEntry(entry) === activation);
+  if (activation) return { exerciseLabel: "Echauffement",
+    seriesLabel: `Serie ${phase.findIndex((item) => item.position === index) + 1}/${phase.length}` };
+  const identity = (entry) => JSON.stringify([entry.exercise, entry.kind]);
+  const names = [...new Set(phase.map(({ entry }) => identity(entry)))];
+  const series = phase.filter(({ entry }) => identity(entry) === identity(active));
+  return { exerciseLabel: `Exercice ${names.indexOf(identity(active)) + 1}/${names.length}`,
+    seriesLabel: `Serie ${series.findIndex((item) => item.position === index) + 1}/${series.length}` };
+}
+
 function getActiveExercise() {
   return getExercises()[state.currentIndex] || null;
 }
@@ -3425,11 +3569,21 @@ function getLastPerformance() {
   return state.history.find((item) => item.key === key) || null;
 }
 
+function getLoadAdvice(entry) {
+  const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
+  const next = getNextLoadSettingsFromEntry(entry);
+  if (isNumericLoad(entry.load) && next.load === entry.load && advice.type !== "hold") {
+    return { ...advice, type: "hold", action: "Garder", label: "Prochaine seance : Garder" };
+  }
+  return advice;
+}
+
 function getCurrentAdvice() {
   const reps = parseRepsInput();
   const active = getActiveExercise();
   if (!active || reps === null) return null;
-  return getAdvice(reps, active.minReps, active.maxReps, state.rpe);
+  return getLoadAdvice({ ...active, ...getCurrentSettings(), reps, rpe: state.rpe,
+    loadEquipment: getLoadEquipment(active) });
 }
 
 function parseRepsInput(value = state.repsInput) {
@@ -3775,7 +3929,7 @@ function getWorkoutCompletionSummary() {
   let volume = 0;
 
   state.pendingSession.forEach((entry) => {
-    const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
+    const advice = getLoadAdvice(entry);
     counts[advice.type] += 1;
     exercises.add(entry.exercise);
 
@@ -5101,6 +5255,7 @@ function buildPersistedState() {
     settingsSection: state.settingsSection,
     cycle: sanitizedCycle,
     exerciseData: sanitizedExerciseData,
+    loadEquipment: sanitizeLoadEquipmentMap(state.loadEquipment),
     history: sanitizedHistory,
     cardioSessions: sanitizedCardioSessions,
     bodyMetrics: sanitizedBodyMetrics,
@@ -5153,7 +5308,7 @@ function validatePersistedState(data) {
     data.schemaVersion < 1 || data.schemaVersion > STORAGE_SCHEMA_VERSION)) invalid();
 
   for (const key of ["program", "exerciseData", "cycle", "timer", "cardioDraft", "bodyDraft",
-    "bodyProfile", "workoutReviewDraft"]) {
+    "bodyProfile", "workoutReviewDraft", "loadEquipment"]) {
     if (has(key) && !isRecord(data[key])) invalid();
   }
   const validDate = (entry) => typeof entry.date === "string" && Number.isFinite(Date.parse(entry.date));
@@ -5238,6 +5393,7 @@ function applyPersistedState(parsed) {
   const restoredReps = parseRepsInput(parsed.repsInput ?? "");
   state.repsInput = restoredReps === null ? "" : String(restoredReps);
   state.showPlates = Boolean(parsed.showPlates);
+  state.loadEquipment = sanitizeLoadEquipmentMap(parsed.loadEquipment);
   state.focusWorkoutMode = Boolean(parsed.focusWorkoutMode);
   state.workoutFinished = Boolean(parsed.workoutFinished);
   state.pendingAdvance = sanitizePendingAdvance(parsed.pendingAdvance);
@@ -5507,6 +5663,7 @@ function handleValidation() {
     exercise: active.exercise,
     series: active.series,
     kind: active.kind,
+    loadEquipment: getLoadEquipment(active),
     minReps: active.minReps,
     maxReps: active.maxReps,
     target: active.targetLabel,
@@ -5600,6 +5757,7 @@ function clearAllData() {
   state.settingsSection = "";
   state.cycle = createDefaultCycle();
   state.exerciseData = {};
+  state.loadEquipment = {};
   state.history = [];
   state.cardioSessions = [];
   state.bodyMetrics = [];
@@ -6375,13 +6533,7 @@ function updateCurrentLoad(direction) {
   const current = getCurrentSettings();
   if (!active || !key || !isNumericLoad(current.load)) return;
 
-  const step = getIncrement(active.kind);
-  const minimum = getMinimumLoad(active.kind);
-  const base =
-    direction === "up"
-      ? current.load + step
-      : Math.max(minimum, current.load - step);
-  const nextLoad = roundToIncrement(base, step, direction === "down" ? "down" : "up");
+  const nextLoad = getSteppedLoad(current.load, direction, active);
 
   state.exerciseData[key] = {
     ...current,
@@ -7836,10 +7988,12 @@ function getCoachSnapshot() {
   };
 }
 
-function renderPlateView(settings) {
-  const plates = calculatePlates(settings.load);
+function renderFreeBarPlates(settings, barWeight) {
+  const plates = calculatePlates(settings.load, barWeight);
+  const assembled = Math.round((barWeight + plates.reduce((total, plate) => total + plate, 0) * 2) * 100) / 100;
+  const exact = isNumericLoad(settings.load) && Math.abs(assembled - settings.load) < 0.01;
   return `
-    <div class="plate-card">
+    <div class="stack-sm">
       <div class="plate-stack">
         <div class="plate-stack__bar"></div>
         ${plates
@@ -7854,7 +8008,82 @@ function renderPlateView(settings) {
           )
           .join("")}
       </div>
-      <div class="plate-caption label">Charge : ${formatLoad(settings.load, settings.loadLabel)}</div>
+      <div class="plate-caption label">Disques par cote - barre de ${barWeight} kg</div>
+      <div class="muted">${exact ? `Total : ${assembled} kg`
+        : !isNumericLoad(settings.load) ? "Renseigne une charge pour calculer les disques."
+        : settings.load < barWeight ? "La charge cible est inferieure au poids de la barre."
+        : `Cible non composable avec ces disques. Montage inferieur : ${assembled} kg.`}</div>
+    </div>
+  `;
+}
+
+function getEquipmentShortLabel(equipment) {
+  return { dumbbell: "Par haltere", barbell: "Barre libre", generic: "Charge libre",
+    "ft2-pulley": "FT2 / poignee", "ft2-stack": "FT2 / colonne", "ft2-dual": "FT2 / total",
+    "ft2-smith": "FT2 / barre", "ft2-smith-x2": "FT2 / barre x2" }[equipment.profile];
+}
+
+function renderPlateView(settings) {
+  const equipment = getLoadEquipment();
+  const ft2 = isFt2Equipment(equipment);
+  const loads = getFt2Loads(equipment);
+  const matches = ft2 && loads.some((item) => item.load === settings.load);
+  const ft2Note = equipment.profile === "ft2-pulley" ? "Resistance theorique par poignee (ratio 2:1)."
+    : equipment.profile === "ft2-stack" ? "Poids selectionne sur une colonne, avant reduction par les poulies."
+    : equipment.profile === "ft2-dual" ? "Resistance totale avec deux cables reunis sur un accessoire."
+    : equipment.profile === "ft2-smith-x2" ? "Resistance totale, multiplicateur engage et barre de 20 lb incluse."
+    : "Resistance totale sans multiplicateur, barre de 20 lb incluse.";
+  return `
+    <div class="plate-card stack-md equipment-panel">
+      <div class="field-wrap">
+        <label class="label" for="load-equipment-profile">Materiel de cet exercice</label>
+        <select id="load-equipment-profile" class="select select--editor">
+          ${Object.entries(LOAD_EQUIPMENT_PROFILES).map(([value, label]) =>
+            `<option value="${value}" ${equipment.profile === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select>
+      </div>
+      ${ft2 ? `
+        <div class="field-wrap">
+          <label class="label" for="ft2-load">Reglage FT2 - kg equivalents</label>
+          <select id="ft2-load" class="select select--editor">
+            ${!matches ? `<option value="" selected>Actuel : ${formatLoad(settings.load, settings.loadLabel)} - a verifier</option>` : ""}
+            ${loads.map((item) => `<option value="${item.load}" ${item.load === settings.load ? "selected" : ""}>${item.label} : ${item.load} kg</option>`).join("")}
+          </select>
+        </div>
+        <p class="equipment-note">${ft2Note} ${equipment.profile === "ft2-pulley" ? "Pour les ecartes, note le poids d'une poignee, pas la somme des deux."
+          : equipment.profile === "ft2-stack" ? "Garde ce meme repere pour comparer tes seances." : "Meme cran sur les deux colonnes."}</p>
+        ${!matches ? `<p class="equipment-note">Ta charge actuelle reste inchangee. Choisis son equivalent uniquement si tu veux adopter ce repere FT2.</p>` : ""}
+        <details class="equipment-options">
+          <summary>Options FT2 pour cet exercice</summary>
+          <div class="stack-sm">
+            <label class="label" for="ft2-plates">Piles de poids installees</label>
+            <select id="ft2-plates" class="select select--editor">
+              <option value="16" ${equipment.ft2Plates === 16 ? "selected" : ""}>Origine : 165 lb par colonne</option>
+              <option value="21" ${equipment.ft2Plates === 21 ? "selected" : ""}>Extension : 215 lb par colonne</option>
+            </select>
+            <label class="equipment-check"><input type="checkbox" id="ft2-add-on" ${equipment.ft2AddOn ? "checked" : ""} />Utiliser aussi les appoints de 5 lb</label>
+            <p class="equipment-note">Active uniquement le materiel que tu possedes. Profil FT2 classique, pas FT2 Pro.</p>
+          </div>
+        </details>
+      ` : `
+        ${equipment.profile === "barbell" ? `
+          <div class="field-wrap">
+            <label class="label" for="free-bar-weight">Poids de la barre (kg)</label>
+            <input id="free-bar-weight" class="input input--editor" type="number" inputmode="decimal" min="1" max="50" step="0.5" value="${equipment.barWeight}" />
+          </div>
+          ${renderFreeBarPlates(settings, equipment.barWeight)}
+        ` : `<p class="equipment-note">${equipment.profile === "dumbbell" ? "Charge par haltere. Les boutons + et - avancent de 1,5 kg, sans arrondir tes anciennes charges."
+          : "Garde ici les kilos indiques sur ton autre machine. Aucun calcul de disques n'est applique."}</p>`}
+        <div class="equipment-load-entry">
+          <div class="field-wrap">
+            <label class="label" for="equipment-load">Charge ${equipment.profile === "dumbbell" ? "par haltere " : ""}(kg)</label>
+            <input id="equipment-load" class="input input--editor" type="number" inputmode="decimal" min="0" step="0.01" value="${isNumericLoad(settings.load) ? settings.load : ""}" />
+          </div>
+          <button class="button button--ghost button--compact" data-action="apply-equipment-load">Appliquer</button>
+        </div>
+      `}
+      <p class="equipment-note">Choix memorise pour toutes les series de cet exercice. Changer de materiel ou de repere peut rendre les anciens PR non comparables.</p>
+      <button class="button button--ghost button--compact" data-action="toggle-plates">Revenir au poids cible</button>
     </div>
   `;
 }
@@ -9855,6 +10084,7 @@ function bindEvents() {
         state.showPlates = !state.showPlates;
         saveState();
         renderApp();
+        scrollWorkoutViewToTop();
       }
 
       if (action === "toggle-focus-workout") {
@@ -9905,6 +10135,11 @@ function bindEvents() {
         state.screen = "workout";
         saveState();
         renderApp();
+      }
+
+      if (action === "apply-equipment-load") {
+        const input = document.getElementById("equipment-load");
+        if (input && input.value !== "" && input.checkValidity()) applyEquipmentLoad(input.value);
       }
 
       if (action === "leave-workout-screen") {
@@ -10396,6 +10631,21 @@ function bindEvents() {
       renderApp();
     };
   }
+
+  const equipmentProfile = document.getElementById("load-equipment-profile");
+  if (equipmentProfile) equipmentProfile.onchange = (event) => updateLoadEquipment("profile", event.target.value);
+  const freeBarWeight = document.getElementById("free-bar-weight");
+  if (freeBarWeight) freeBarWeight.onchange = (event) => {
+    if (event.target.value !== "" && event.target.checkValidity()) updateLoadEquipment("barWeight", Number(event.target.value));
+  };
+  const ft2Plates = document.getElementById("ft2-plates");
+  if (ft2Plates) ft2Plates.onchange = (event) => updateLoadEquipment("ft2Plates", Number(event.target.value));
+  const ft2AddOn = document.getElementById("ft2-add-on");
+  if (ft2AddOn) ft2AddOn.onchange = (event) => updateLoadEquipment("ft2AddOn", event.target.checked);
+  const ft2Load = document.getElementById("ft2-load");
+  if (ft2Load) ft2Load.onchange = (event) => {
+    if (event.target.value !== "") applyEquipmentLoad(event.target.value);
+  };
 
   const repsInput = document.getElementById("reps-input");
   if (repsInput) {
@@ -10974,6 +11224,7 @@ function renderPremiumDashboard() {
 
 function renderWeightView(settings, active, last, isFocusMode = false) {
   const theme = getDayTheme(state.day);
+  const equipment = getLoadEquipment(active);
 
   return `
     <div class="weight-card ${isFocusMode ? "weight-card--focus" : ""}" data-accent-day="${theme.accentDay}">
@@ -10984,7 +11235,7 @@ function renderWeightView(settings, active, last, isFocusMode = false) {
       }
       <div class="weight-card__head">
         <div class="label">Poids cible</div>
-        <span class="weight-card__theme">${theme.badge}</span>
+        <span class="weight-card__theme">${getEquipmentShortLabel(equipment)}</span>
       </div>
       <div class="weight-card__value">
         ${
@@ -11001,9 +11252,9 @@ function renderWeightView(settings, active, last, isFocusMode = false) {
         isNumericLoad(settings.load) && !isFocusMode
           ? `
               <div class="load-actions">
-                <button class="icon-button" data-action="decrease-load" aria-label="Baisser la charge">-</button>
+                <button class="icon-button" data-action="decrease-load" aria-label="Baisser la charge" ${getSteppedLoad(settings.load, "down", active, equipment) === settings.load ? "disabled" : ""}>-</button>
                 <button class="button button--ghost load-reset" data-action="reset-load">Reset cible</button>
-                <button class="icon-button" data-action="increase-load" aria-label="Augmenter la charge">+</button>
+                <button class="icon-button" data-action="increase-load" aria-label="Augmenter la charge" ${getSteppedLoad(settings.load, "up", active, equipment) === settings.load ? "disabled" : ""}>+</button>
               </div>
             `
           : ""
@@ -11181,6 +11432,7 @@ function renderWorkout() {
   const advice = getCurrentAdvice();
   const isFocusMode = state.focusWorkoutMode;
   const theme = getDayTheme(state.day);
+  const position = getWorkoutPosition();
   const lastSetMarkup = renderLastSetActions();
   const hasLastSet = Boolean(lastSetMarkup);
   const availableWorkoutSections = hasLastSet
@@ -11221,8 +11473,8 @@ function renderWorkout() {
           <div class="workout-shell__subtitle">${theme.subtitle}</div>
           ${
             isFocusMode
-              ? ""
-              : `<div class="workout-shell__cue-row"><span>${theme.cue}</span><span class="workout-shell__meta-chip">Exo ${state.currentIndex + 1}/${getExercises().length} - ${getProgressPercent()}%</span></div>`
+              ? `<span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span>`
+              : `<div class="workout-shell__cue-row"><span>${theme.cue}</span><span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span></div>`
           }
         </div>
         <div class="workout-shell__tools">
@@ -11237,10 +11489,10 @@ function renderWorkout() {
           <button
             class="icon-button workout-tool-button ${state.showPlates ? "is-active" : ""}"
             data-action="toggle-plates"
-            aria-label="${state.showPlates ? "Masquer les disques" : "Afficher les disques"}"
+            aria-label="${state.showPlates ? "Masquer le materiel" : "Afficher le materiel"}"
             aria-pressed="${state.showPlates}"
           >
-            Disques
+            Materiel
           </button>
         </div>
       </div>
