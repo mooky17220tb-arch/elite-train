@@ -1,6 +1,6 @@
 ﻿const STORAGE_KEY = "elite-train-iphone-v1";
 const STORAGE_BACKUP_KEY = `${STORAGE_KEY}-backup`;
-const STORAGE_SCHEMA_VERSION = 5;
+const STORAGE_SCHEMA_VERSION = 6;
 const CURRENT_REST_PROFILE_VERSION = 2;
 
 const PROGRAM = {
@@ -405,9 +405,9 @@ let workoutFeedback = null;
 let workoutFeedbackTimeoutId = null;
 
 function createProgramCopy() {
-  return applyRecommendedRestProfile(
+  return convertFixedLoadProgram(applyRecommendedRestProfile(
     ensureActivationSeriesForProgram(JSON.parse(JSON.stringify(PROGRAM)))
-  );
+  ));
 }
 
 function createDefaultCycle() {
@@ -912,6 +912,8 @@ function sanitizeHistoryEntry(entry = {}) {
     date,
     ...(entry.loadEquipment && Object.hasOwn(LOAD_EQUIPMENT_PROFILES, entry.loadEquipment.profile)
       ? { loadEquipment: sanitizeLoadEquipment(entry.loadEquipment) } : {}),
+    ...(entry.fixedLoad === true ? { fixedLoad: true,
+      fixedProgression: sanitizeFixedProgression(entry.fixedProgression) } : {}),
   };
 }
 
@@ -1344,6 +1346,8 @@ function normalizeProgramEntry(entry, fallback = {}) {
     rest: sanitizePositiveInteger(entry?.rest, fallback.rest ?? 60, 0),
     defaultLoad,
     loadLabel,
+    ...(entry?.fixedLoad === true ? { fixedLoad: true } : {}),
+    ...(entry?.trackingSeries ? { trackingSeries: sanitizePlainText(entry.trackingSeries, series) } : {}),
   };
 }
 
@@ -1362,6 +1366,145 @@ function sanitizeProgram(program) {
   });
 
   return nextProgram;
+}
+
+function getProgramEntryKey(entry, day = state.day) {
+  return buildExerciseKey(day, entry.exercise, entry.trackingSeries || entry.series);
+}
+
+function getFixedExerciseEntries(entry, day = entry?.day || state.day) {
+  if (!entry || isActivationEntry(entry)) return [];
+  return (state.program[day] || []).filter((item) => !isActivationEntry(item)
+    && item.exercise === entry.exercise && item.kind === entry.kind);
+}
+
+function convertFixedLoadProgram(program, exerciseData = {}) {
+  return Object.fromEntries(Object.entries(program).map(([day, entries]) => {
+    const groups = new Map();
+    entries.forEach((entry) => {
+      if (isActivationEntry(entry)) return;
+      const key = JSON.stringify([entry.exercise, entry.kind]);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(entry);
+    });
+    const replacements = new Map();
+    for (const group of groups.values()) {
+      if (group.every((entry) => entry.fixedLoad)) {
+        group.forEach((entry, index) => {
+          if (entry.series !== `Serie ${index + 1}`) replacements.set(entry, {
+            ...entry, trackingSeries: entry.trackingSeries || entry.series, series: `Serie ${index + 1}`,
+          });
+        });
+        continue;
+      }
+      const settings = (entry) => exerciseData[getProgramEntryKey(entry, day)]
+        || { load: entry.defaultLoad, loadLabel: entry.loadLabel };
+      const loaded = group.filter((entry) => isNumericLoad(settings(entry).load))
+        .sort((a, b) => settings(a).load - settings(b).load);
+      const reference = group.find((entry) => /back-?off/i.test(entry.series)) || loaded[0] || group[0];
+      const base = settings(loaded[0] || reference);
+      group.forEach((entry, index) => replacements.set(entry, {
+        ...entry, fixedLoad: true,
+        // Keep the old slot key so charts and completed Top Set/Back-off records remain intact.
+        trackingSeries: entry.trackingSeries || entry.series,
+        series: `Serie ${index + 1}`,
+        minReps: reference.minReps, maxReps: reference.maxReps,
+        targetLabel: formatTargetLabelFromRange(reference.minReps, reference.maxReps),
+        defaultLoad: base.load,
+        loadLabel: isNumericLoad(base.load) ? `${base.load} kg` : base.loadLabel,
+      }));
+    }
+    return [day, entries.map((entry) => replacements.get(entry) || entry)];
+  }));
+}
+
+function prepareFixedLoadProgram() {
+  if (hasWorkoutInProgress()) return;
+  const previous = state.program;
+  const changedGroups = new Set(Object.entries(previous).flatMap(([day, entries]) =>
+    entries.filter((entry) => !isActivationEntry(entry) && !entry.fixedLoad)
+      .map((entry) => getLoadEquipmentKey(entry, day))));
+  state.program = convertFixedLoadProgram(previous, state.exerciseData);
+  for (const [day, entries] of Object.entries(state.program)) {
+    entries.forEach((entry) => {
+      if (!entry.fixedLoad || !changedGroups.has(getLoadEquipmentKey(entry, day))) return;
+      state.exerciseData[getProgramEntryKey(entry, day)] = {
+        load: entry.defaultLoad, loadLabel: entry.loadLabel, deload: false,
+      };
+    });
+  }
+}
+
+function getSettingsForEntry(entry, day = state.day) {
+  const candidates = (entry.fixedLoad ? getFixedExerciseEntries(entry, day) : [entry])
+    .map((item) => state.exerciseData[getProgramEntryKey(item, day)]).filter(Boolean);
+  const numeric = candidates.filter((item) => isNumericLoad(item.load)).sort((a, b) => a.load - b.load);
+  return numeric[0] || candidates[0] || {
+    load: entry.defaultLoad, loadLabel: entry.loadLabel, deload: false,
+  };
+}
+
+function setExerciseLoad(entry, settings, day = entry?.day || state.day, data = state.exerciseData) {
+  const group = entry.fixedLoad ? getFixedExerciseEntries(entry, day) : [entry];
+  group.forEach((item) => { data[getProgramEntryKey(item, day)] = { ...settings }; });
+}
+
+function sanitizeFixedProgression(value) {
+  if (!value || value.version !== 1 || typeof value.sessionId !== "string"
+    || !value.sessionId || value.sessionId.length > 100
+    || typeof value.groupKey !== "string" || !value.groupKey || value.groupKey.length > 500
+    || !Array.isArray(value.slotKeys)
+    || !value.slotKeys.length || value.slotKeys.length > 200
+    || !value.slotKeys.every((key) => typeof key === "string" && key.length <= 500)
+    || new Set(value.slotKeys).size !== value.slotKeys.length) return null;
+  // These are internal identifiers, not HTML. Preserve JSON quotes across save/reload.
+  return { version: 1, sessionId: value.sessionId,
+    groupKey: value.groupKey, slotKeys: value.slotKeys.slice(),
+    load: sanitizeLoadNumber(value.load, null),
+    minReps: sanitizePositiveInteger(value.minReps, 1, 1),
+    maxReps: sanitizePositiveInteger(value.maxReps, 1, 1) };
+}
+
+function getFixedProgressionSnapshot(active) {
+  if (!active?.fixedLoad || isActivationEntry(active)) return null;
+  const groupKey = getLoadEquipmentKey(active);
+  const previous = state.pendingSession.find((entry) => entry.fixedProgression?.groupKey === groupKey);
+  if (previous) return previous.fixedProgression;
+  return { version: 1, sessionId: state.workoutStartedAt || "preview", groupKey,
+    slotKeys: getFixedExerciseEntries(active).map((entry) => getProgramEntryKey(entry)),
+    load: getSettingsForEntry(active).load, minReps: active.minReps, maxReps: active.maxReps };
+}
+
+function getFixedProgressionResult(entry, records = []) {
+  const plan = sanitizeFixedProgression(entry.fixedProgression);
+  const hold = { type: "hold", load: plan?.load ?? entry.load, reached: 0, total: plan?.slotKeys.length || 0 };
+  if (!plan) return hold;
+  const group = records.filter((item) => item.fixedLoad && item.fixedProgression?.sessionId === plan.sessionId
+    && item.fixedProgression?.groupKey === plan.groupKey);
+  const equipment = JSON.stringify(sanitizeLoadEquipment(entry.loadEquipment));
+  const matches = (item) => item.load === plan.load && item.minReps === plan.minReps
+    && item.maxReps === plan.maxReps && item.reps >= plan.maxReps
+    && JSON.stringify(sanitizeLoadEquipment(item.loadEquipment)) === equipment
+    && JSON.stringify(sanitizeFixedProgression(item.fixedProgression)) === JSON.stringify(plan);
+  const reached = plan.slotKeys.filter((key) => {
+    const slots = group.filter((item) => item.key === key);
+    return slots.length === 1 && matches(slots[0]);
+  }).length;
+  const complete = reached === plan.slotKeys.length && group.length === plan.slotKeys.length;
+  const next = complete && isNumericLoad(plan.load)
+    ? getSteppedLoad(plan.load, "up", entry, sanitizeLoadEquipment(entry.loadEquipment)) : plan.load;
+  return { ...hold, reached, load: next, type: next > plan.load ? "progress" : "hold" };
+}
+
+function isCurrentFixedPlan(entry) {
+  const plan = entry.fixedProgression;
+  const group = getFixedExerciseEntries(entry, entry.day);
+  return Boolean(plan && group.length && group.every((item) => item.fixedLoad
+    && item.minReps === plan.minReps && item.maxReps === plan.maxReps)
+    && JSON.stringify(group.map((item) => getProgramEntryKey(item, entry.day)).sort())
+      === JSON.stringify(plan.slotKeys.slice().sort())
+    && JSON.stringify(getLoadEquipment(group[0], entry.day))
+      === JSON.stringify(sanitizeLoadEquipment(entry.loadEquipment)));
 }
 
 function createTemplateEntry(exercise, kind, series, minReps, maxReps, defaultLoad = null, loadLabel = "") {
@@ -1419,7 +1562,7 @@ function createTopBackoffSets(
 }
 
 function finalizeTemplateProgram(program) {
-  return applyRecommendedRestProfile(sanitizeProgram(program));
+  return convertFixedLoadProgram(applyRecommendedRestProfile(sanitizeProgram(program)));
 }
 
 function buildFullBodyA() {
@@ -3309,7 +3452,7 @@ function applyEquipmentLoad(value) {
   if (!active || load === null) return;
   const equipment = getLoadEquipment(active);
   if (isFt2Equipment(equipment) && !getFt2Loads(equipment).some((item) => item.load === load)) return;
-  state.exerciseData[getExerciseKey()] = { ...getCurrentSettings(), load, loadLabel: `${load} kg` };
+  setExerciseLoad(active, { ...getCurrentSettings(), load, loadLabel: `${load} kg` });
   saveState();
   renderApp();
 }
@@ -3420,7 +3563,12 @@ function buildExerciseKey(day, exercise, series) {
   return `${day}__${exercise}__${series}`;
 }
 
-function getNextLoadSettingsFromEntry(entry) {
+function getNextLoadSettingsFromEntry(entry, records = []) {
+  if (entry.fixedLoad || isActivationEntry(entry)) {
+    const result = entry.fixedLoad ? getFixedProgressionResult(entry, records) : { load: entry.load };
+    return { load: result.load, loadLabel: isNumericLoad(result.load) ? `${result.load} kg` : entry.loadLabel,
+      deload: false };
+  }
   const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
   let nextLoad = entry.load;
   let deload = false;
@@ -3449,8 +3597,23 @@ function getNextLoadSettingsFromEntry(entry) {
   };
 }
 
-function recomputeExerciseDataForKey(key) {
+function recomputeExerciseDataForKey(key, changedEntry = null) {
   if (!key) return;
+
+  const current = Object.entries(state.program).flatMap(([day, entries]) =>
+    entries.filter((entry) => entry.fixedLoad && getProgramEntryKey(entry, day) === key)
+      .map((entry) => ({ ...entry, day })))[0];
+  if (current) {
+    // Editing an old Top Set must not reinterpret the new fixed-load program.
+    if (!changedEntry?.fixedLoad || !isCurrentFixedPlan(changedEntry) || hasWorkoutInProgress()) return;
+    const plan = changedEntry.fixedProgression;
+    const records = state.history.filter((entry) => entry.fixedProgression?.groupKey === plan.groupKey);
+    if (records.some((entry) => entry.fixedProgression.sessionId > plan.sessionId)) return;
+    const result = getFixedProgressionResult(changedEntry, records);
+    setExerciseLoad(current, { load: result.load, loadLabel: isNumericLoad(result.load) ? `${result.load} kg` : changedEntry.loadLabel,
+      deload: false }, current.day);
+    return;
+  }
 
   const nextExerciseData = { ...state.exerciseData };
   const latestEntry = state.history
@@ -3478,8 +3641,8 @@ function migrateExerciseIdentity(day, previousEntry, nextEntry) {
     state.loadEquipment[newEquipmentKey] = { ...state.loadEquipment[oldEquipmentKey] };
   }
 
-  const oldKey = buildExerciseKey(day, previousEntry.exercise, previousEntry.series);
-  const newKey = buildExerciseKey(day, nextEntry.exercise, nextEntry.series);
+  const oldKey = getProgramEntryKey(previousEntry, day);
+  const newKey = getProgramEntryKey(nextEntry, day);
 
   if (oldKey === newKey) return;
 
@@ -3549,19 +3712,13 @@ function getActiveExercise() {
 function getExerciseKey() {
   const active = getActiveExercise();
   if (!active) return "";
-  return buildExerciseKey(state.day, active.exercise, active.series);
+  return getProgramEntryKey(active);
 }
 
 function getCurrentSettings() {
   const active = getActiveExercise();
   if (!active) return { load: 0, loadLabel: "", deload: false };
-  return (
-    state.exerciseData[getExerciseKey()] || {
-      load: active.defaultLoad,
-      loadLabel: active.loadLabel,
-      deload: false,
-    }
-  );
+  return getSettingsForEntry(active);
 }
 
 function getLastPerformance() {
@@ -3569,7 +3726,12 @@ function getLastPerformance() {
   return state.history.find((item) => item.key === key) || null;
 }
 
-function getLoadAdvice(entry) {
+function getLoadAdvice(entry, records = state.pendingSession) {
+  if (entry.fixedLoad) {
+    const result = getFixedProgressionResult(entry, records);
+    const action = result.type === "progress" ? "Augmenter" : "Garder";
+    return { type: result.type, action, label: `Prochaine seance : ${action}`, fatigue: "" };
+  }
   const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
   const next = getNextLoadSettingsFromEntry(entry);
   if (isNumericLoad(entry.load) && next.load === entry.load && advice.type !== "hold") {
@@ -3582,8 +3744,9 @@ function getCurrentAdvice() {
   const reps = parseRepsInput();
   const active = getActiveExercise();
   if (!active || reps === null) return null;
-  return getLoadAdvice({ ...active, ...getCurrentSettings(), reps, rpe: state.rpe,
-    loadEquipment: getLoadEquipment(active) });
+  const entry = { ...active, ...getCurrentSettings(), reps, rpe: state.rpe, key: getExerciseKey(), day: state.day,
+    loadEquipment: getLoadEquipment(active), fixedProgression: getFixedProgressionSnapshot(active) };
+  return getLoadAdvice(entry, [...state.pendingSession, entry]);
 }
 
 function parseRepsInput(value = state.repsInput) {
@@ -3696,7 +3859,7 @@ function getLastPerformancePreviewCard() {
     };
   }
 
-  const advice = getAdvice(last.reps, last.minReps, last.maxReps, last.rpe ?? 8);
+  const advice = getLoadAdvice(last, state.history);
   const verdict = getAdviceShortLabel(advice.type);
 
   return {
@@ -3738,11 +3901,7 @@ function getNextExercisePreview() {
     };
   }
 
-  const key = buildExerciseKey(state.day, next.exercise, next.series);
-  const nextSettings = state.exerciseData[key] || {
-    load: next.defaultLoad,
-    loadLabel: next.loadLabel,
-  };
+  const nextSettings = getSettingsForEntry(next);
 
   return {
     title: `${next.exercise} - ${next.series}`,
@@ -3823,7 +3982,8 @@ function syncValidationButton() {
 function getExerciseIndexForEntry(entry, day = state.day) {
   if (!entry) return -1;
   return (state.program[day] || []).findIndex(
-    (item) => item.exercise === entry.exercise && item.series === entry.series
+    (item) => getProgramEntryKey(item, day) === entry.key
+      || (item.exercise === entry.exercise && item.series === entry.series)
   );
 }
 
@@ -4067,9 +4227,10 @@ function saveHistoryEditor() {
   };
 
   const affectedKey = entry.key;
+  const affectedEntry = nextHistory[state.historyEditor.index];
   state.history = nextHistory;
   state.historyEditor = null;
-  recomputeExerciseDataForKey(affectedKey);
+  recomputeExerciseDataForKey(affectedKey, affectedEntry);
   ensureSelectedChartKeyIsValid();
   ensureHistoryDetailKeyIsValid();
   saveState();
@@ -4080,10 +4241,11 @@ function deleteHistoryEntry() {
   if (!state.historyEditor) return;
   if (!window.confirm("Supprimer cette serie de l'historique ?")) return;
 
-  const affectedKey = state.history[state.historyEditor.index]?.key;
+  const affectedEntry = state.history[state.historyEditor.index];
+  const affectedKey = affectedEntry?.key;
   state.history = state.history.filter((_, index) => index !== state.historyEditor.index);
   state.historyEditor = null;
-  recomputeExerciseDataForKey(affectedKey);
+  recomputeExerciseDataForKey(affectedKey, affectedEntry);
   ensureSelectedChartKeyIsValid();
   ensureHistoryDetailKeyIsValid();
   saveState();
@@ -5173,7 +5335,7 @@ function getDashboardProgressCards(day = state.day, limit = 6) {
     .map((block) => {
       const candidates = block.entries
         .map((entry) => {
-          const key = buildExerciseKey(day, block.exercise, entry.series);
+          const key = getProgramEntryKey(entry, day);
           return {
             key,
             series: entry.series,
@@ -5443,6 +5605,7 @@ function applyPersistedState(parsed) {
       state.timerTotalSeconds = getTimerTotalSeconds(state.timer, state.timerTotalSeconds);
     }
   }
+  prepareFixedLoadProgram();
 }
 
 function saveState() {
@@ -5454,6 +5617,7 @@ function saveState() {
   let payload;
   let serialized;
   try {
+    prepareFixedLoadProgram();
     payload = buildPersistedState();
     serialized = JSON.stringify(payload);
   } catch (error) {
@@ -5603,6 +5767,7 @@ function resetWorkoutState() {
   state.pendingAdvance = null;
   state.workoutStartedAt = "";
   clearScheduledRestSound();
+  prepareFixedLoadProgram();
 }
 
 function startWorkoutDay(day, { restart = false } = {}) {
@@ -5664,6 +5829,7 @@ function handleValidation() {
     series: active.series,
     kind: active.kind,
     loadEquipment: getLoadEquipment(active),
+    ...(active.fixedLoad ? { fixedLoad: true, fixedProgression: getFixedProgressionSnapshot(active) } : {}),
     minReps: active.minReps,
     maxReps: active.maxReps,
     target: active.targetLabel,
@@ -5717,8 +5883,18 @@ function finalizeWorkout() {
   const summary = getWorkoutCompletionSummary();
   const reviewEntry = buildCurrentSessionReview(summary);
 
+  const processed = new Set();
   state.pendingSession.forEach((entry) => {
-    nextExerciseData[entry.key] = getNextLoadSettingsFromEntry(entry);
+    if (!entry.fixedLoad) {
+      nextExerciseData[entry.key] = getNextLoadSettingsFromEntry(entry);
+      return;
+    }
+    const groupKey = entry.fixedProgression?.groupKey;
+    if (processed.has(groupKey) || !isCurrentFixedPlan(entry)) return;
+    processed.add(groupKey);
+    const result = getFixedProgressionResult(entry, state.pendingSession);
+    if (result.type === "progress") setExerciseLoad(entry,
+      { load: result.load, loadLabel: `${result.load} kg`, deload: false }, entry.day, nextExerciseData);
   });
 
   state.history = [...state.pendingSession.slice().reverse(), ...state.history];
@@ -5729,6 +5905,7 @@ function finalizeWorkout() {
   state.selectedChartKey = state.pendingSession[state.pendingSession.length - 1]?.key || "";
   state.pendingSession = [];
   state.workoutFinished = false;
+  state.currentIndex = 0;
   state.timer = { seconds: 0, active: false };
   state.restAlertVisible = false;
   clearScheduledRestSound();
@@ -5995,6 +6172,12 @@ function updateProgramEntry(day, index, field, value) {
   ) {
     normalizedEntry.rest = getRecommendedRest(normalizedEntry);
   }
+  if (currentEntry.fixedLoad) {
+    updateFixedProgramExercise(day, currentEntry, normalizedEntry);
+    saveState();
+    renderApp();
+    return;
+  }
   dayEntries[index] = normalizedEntry;
   state.program = {
     ...state.program,
@@ -6006,6 +6189,22 @@ function updateProgramEntry(day, index, field, value) {
 
   saveState();
   renderApp();
+}
+
+function updateFixedProgramExercise(day, current, next) {
+  const settings = getSettingsForEntry(current, day);
+  const changedLoad = current.defaultLoad !== next.defaultLoad || current.loadLabel !== next.loadLabel;
+  state.program[day] = (state.program[day] || []).map((item) => {
+    if (isActivationEntry(item) || item.exercise !== current.exercise || item.kind !== current.kind) return item;
+    const updated = { ...next, fixedLoad: true, series: item.series,
+      trackingSeries: item.trackingSeries || item.series };
+    migrateExerciseIdentity(day, item, updated);
+    return updated;
+  });
+  setExerciseLoad({ ...next, fixedLoad: true }, changedLoad
+    ? { load: next.defaultLoad, loadLabel: next.loadLabel, deload: false } : settings, day);
+  state.programTemplateId = "";
+  state.programTemplateTitle = "Programme perso";
 }
 
 function createProgramEntryDraft(entry) {
@@ -6126,6 +6325,13 @@ function toggleProgramEntryAdvanced() {
 }
 
 function getNextSeriesLabelForDuplicate(entry, dayEntries) {
+  if (entry.fixedLoad) {
+    const used = new Set(dayEntries.filter((item) => item.exercise === entry.exercise && item.kind === entry.kind)
+      .flatMap((item) => [item.series, item.trackingSeries]).filter(Boolean));
+    let index = 1;
+    while (used.has(`Serie ${index}`)) index += 1;
+    return `Serie ${index}`;
+  }
   const patterns = [
     { regex: /^Serie\s+(\d+)$/i, prefix: "Serie " },
     { regex: /^Back-off\s+(\d+)$/i, prefix: "Back-off " },
@@ -6154,6 +6360,7 @@ function duplicateProgramEntry(day, index) {
     {
       ...entry,
       series: getNextSeriesLabelForDuplicate(entry, dayEntries),
+      trackingSeries: undefined,
     },
     entry
   );
@@ -6204,6 +6411,7 @@ function saveProgramEntryEditor() {
 
   const normalizedEntry = normalizeProgramEntry(
     {
+      ...(currentEntry || {}),
       exercise: draft.exercise,
       series: draft.series,
       kind: draft.kind,
@@ -6220,6 +6428,14 @@ function saveProgramEntryEditor() {
     normalizedEntry.rest = getRecommendedRest(normalizedEntry);
   }
 
+  if (currentEntry?.fixedLoad) {
+    updateFixedProgramExercise(day, currentEntry, normalizedEntry);
+    state.programEntryEditor = null;
+    ensureSelectedChartKeyIsValid();
+    saveState();
+    renderApp();
+    return;
+  }
   if (index >= 0 && currentEntry) {
     dayEntries[index] = normalizedEntry;
     migrateExerciseIdentity(day, currentEntry, normalizedEntry);
@@ -6535,11 +6751,11 @@ function updateCurrentLoad(direction) {
 
   const nextLoad = getSteppedLoad(current.load, direction, active);
 
-  state.exerciseData[key] = {
+  setExerciseLoad(active, {
     ...current,
     load: nextLoad,
     loadLabel: `${nextLoad} kg`,
-  };
+  });
 
   saveState();
   renderApp();
@@ -6550,11 +6766,11 @@ function resetCurrentLoad() {
   const key = getExerciseKey();
   if (!active || !key) return;
 
-  state.exerciseData[key] = {
+  setExerciseLoad(active, {
     load: active.defaultLoad,
     loadLabel: active.loadLabel,
     deload: false,
-  };
+  });
 
   saveState();
   renderApp();
@@ -7882,7 +8098,7 @@ function getCoachSnapshot() {
   const recovery = getRecoveryProfile(day, fatigue);
   const stagnation = focusEntry ? getStagnationInsight(focusEntry.key) : null;
   const focusAdvice = focusEntry
-    ? getAdvice(focusEntry.reps, focusEntry.minReps, focusEntry.maxReps, focusEntry.rpe ?? 8)
+    ? getLoadAdvice(focusEntry, state.history)
     : null;
   const averageRest = getDayAverageRest(day);
   const deloadCall = getDeloadRecommendation(day, cycle, fatigue, recovery, stagnation, focusAdvice);
@@ -8163,7 +8379,7 @@ function renderProgramEntryEditorOverlay() {
           <div class="grid-2">
             <div class="field-wrap">
               <label class="label" for="program-editor-series">Serie</label>
-              <input id="program-editor-series" class="input input--editor" type="text" value="${draft.series}" />
+              <input id="program-editor-series" class="input input--editor" type="text" value="${draft.series}" ${state.program[day]?.[index]?.fixedLoad ? "disabled" : ""} />
             </div>
             <div class="field-wrap">
               <label class="label">Repos auto</label>
@@ -8237,7 +8453,7 @@ function getProgramExerciseBlocks(day) {
 
   entries.forEach((entry, index) => {
     const previousBlock = blocks[blocks.length - 1];
-    if (previousBlock && previousBlock.exercise === entry.exercise) {
+    if (previousBlock && previousBlock.exercise === entry.exercise && previousBlock.entries[0].kind === entry.kind) {
       previousBlock.entries.push(entry);
       previousBlock.endIndex = index;
       return;
@@ -8267,6 +8483,10 @@ function getProgramExerciseBlockMeta(entries = []) {
   const rests = [...new Set(entries.map((entry) => entry.rest))];
   const loads = [...new Set(entries.map((entry) => formatLoad(entry.defaultLoad, entry.loadLabel)))];
   const seriesCount = entries.length;
+
+  if (entries.every((entry) => entry.fixedLoad)) {
+    return `${seriesCount} series a charge fixe - ${targets[0]} reps - ${loads[0]}`;
+  }
 
   if (seriesCount === 1) {
     const entry = entries[0];
@@ -8387,6 +8607,7 @@ function setProgramBlockSeriesCount(day, startIndex, value) {
         {
           ...sourceEntry,
           series: getNextSeriesLabelForDuplicate(sourceEntry, workingEntries),
+          trackingSeries: undefined,
         },
         sourceEntry
       );
@@ -8428,7 +8649,9 @@ function setProgramSeriesGroupCount(day, blockStartIndex, groupStartIndex, value
       const duplicate = normalizeProgramEntry(
         {
           ...sourceEntry,
-          series: group.definition.createSeriesLabel(currentCount + iteration + 1),
+          trackingSeries: undefined,
+          series: sourceEntry.fixedLoad ? getNextSeriesLabelForDuplicate(sourceEntry, workingEntries)
+            : group.definition.createSeriesLabel(currentCount + iteration + 1),
         },
         sourceEntry
       );
@@ -8563,8 +8786,8 @@ function renderProgramEditor() {
       <div class="program-hint">
         ${
           reorderMode
-            ? "Mode reorganisation actif : monte ou descends chaque bloc exercice entier sans casser top set et back-off."
-            : "Vue compacte par exercice, avec reglage separe pour Activation, Top Set, Back-off ou Series classiques."
+            ? "Monte ou descends chaque exercice avec toutes ses series."
+            : "Charge fixe : un poids et une fourchette pour toutes les series de travail. Echauffement separe."
         }
       </div>
 
@@ -11222,6 +11445,14 @@ function renderPremiumDashboard() {
   `;
 }
 
+function renderFixedLoadProgress(active, settings) {
+  if (!active.fixedLoad) return "";
+  const entry = { ...active, ...settings, day: state.day, key: getExerciseKey(),
+    loadEquipment: getLoadEquipment(active), fixedProgression: getFixedProgressionSnapshot(active) };
+  const result = getFixedProgressionResult(entry, state.pendingSession);
+  return `<p class="fixed-load-progress" role="status">Charge fixe : ${result.reached}/${result.total} series a ${active.maxReps} reps</p>`;
+}
+
 function renderWeightView(settings, active, last, isFocusMode = false) {
   const theme = getDayTheme(state.day);
   const equipment = getLoadEquipment(active);
@@ -11248,6 +11479,7 @@ function renderWeightView(settings, active, last, isFocusMode = false) {
         <span class="goal-line__chip">Objectif ${active.targetLabel} reps</span>
         <span class="goal-line__chip">Repos ${active.rest}s</span>
       </div>
+      ${renderFixedLoadProgress(active, settings)}
       ${
         isNumericLoad(settings.load) && !isFocusMode
           ? `
@@ -12570,6 +12802,7 @@ function renderHistory() {
 }
 
 function renderApp() {
+  prepareFixedLoadProgram();
   const isTimerEndingSoon = state.timer.active && state.timer.seconds > 0 && state.timer.seconds <= 5;
   const hideBottomNav = state.screen === "workout";
   const screenMeta = getScreenMeta();
