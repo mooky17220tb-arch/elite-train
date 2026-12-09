@@ -6735,7 +6735,7 @@ function openProgramTemplatePreview(templateId) {
 function closeProgramTemplatePreview() {
   state.programTemplatePreviewId = "";
   state.programTemplatePreviewDay = "";
-  renderApp();
+  renderApp({ resetScroll: true });
 }
 
 function applyProgramTemplate(templateId) {
@@ -10445,7 +10445,7 @@ function bindEvents() {
       primeAudioEngine();
       state.screen = button.dataset.screen;
       saveState();
-      renderApp();
+      renderApp({ resetScroll: true });
     };
   });
 
@@ -10707,7 +10707,6 @@ function bindEvents() {
         }
         state.screen = "plan";
         openPlanSection(action === "choose-program" ? "planner" : "editor");
-        window.scrollTo(0, 0);
       }
 
       if (action === "open-plan-section") {
@@ -13072,8 +13071,36 @@ function renderHistory() {
   return renderHistoryOverview();
 }
 
-function renderApp() {
+let lastRenderedPage = "";
+
+function getNavigationPage() {
+  switch (state.screen) {
+    case "plan":
+      return JSON.stringify(["plan", state.planSection,
+        state.planSection === "editor" ? state.programEditorDay : ""]);
+    case "settings":
+      return JSON.stringify(["settings", state.settingsSection]);
+    case "history":
+      return JSON.stringify(["history", state.historyDetailKey,
+        state.historyDetailKey ? "" : state.historySectionFilter]);
+    case "workout":
+      return JSON.stringify(["workout", state.day, state.focusWorkoutMode]);
+    default:
+      return state.screen;
+  }
+}
+
+function resetPageScroll() {
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  if (root.scrollTop) root.scrollTop = 0;
+}
+
+function renderApp({ resetScroll = false } = {}) {
   prepareFixedLoadProgram();
+  const nextPage = getNavigationPage();
+  const pageChanged = nextPage !== lastRenderedPage;
+  lastRenderedPage = nextPage;
   const isTimerEndingSoon = state.timer.active && state.timer.seconds > 0 && state.timer.seconds <= 5;
   const hideBottomNav = state.screen === "workout";
   const screenMeta = getScreenMeta();
@@ -13154,6 +13181,7 @@ function renderApp() {
   bindEvents();
   syncWorkoutFeedbackUI();
   dismissBootSplash();
+  if (resetScroll || pageChanged) resetPageScroll();
 }
 
 function syncTimerButtonUI() {
@@ -13185,6 +13213,9 @@ function syncTimerButtonUI() {
   }
 }
 
+if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+window.addEventListener("popstate", resetPageScroll);
+window.addEventListener("pageshow", ({ persisted }) => { if (persisted) resetPageScroll(); });
 restoreState();
 renderApp();
 registerServiceWorker();
