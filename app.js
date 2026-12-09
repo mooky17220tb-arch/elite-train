@@ -11376,6 +11376,12 @@ function registerServiceWorker() {
   });
 }
 
+function formatDashboardMuscles(theme) {
+  return theme.subtitle
+    .replace(/epaules/gi, (name) => name[0] === "E" ? "Épaules" : "épaules")
+    .replace("arriere", "arrière").replace("delts", "deltoïdes").replaceAll(" - ", " · ");
+}
+
 function renderPremiumDayList() {
   return `
     <section class="day-list">
@@ -11388,13 +11394,9 @@ function renderPremiumDayList() {
             <div class="workout-day-choice">
             <button class="day-button" data-day="${day}" data-theme-day="${theme.accentDay}" aria-label="Démarrer ${day}">
               <div>
-                <div class="day-button__eyebrow">${theme.badge}</div>
-                <div class="day-button__title">${day.toUpperCase()}</div>
-                <div class="day-button__meta">${theme.subtitle} - ${theme.cue}</div>
-                <div class="day-button__stats">
-                  <span>${summary.exerciseCount} exos</span>
-                  <span>${summary.setCount} series</span>
-                </div>
+                <div class="day-button__title">${escapeFocusText(day)}</div>
+                <div class="day-button__meta">${escapeFocusText(formatDashboardMuscles(theme))}</div>
+                <div class="day-button__details">${summary.exerciseCount} exercices · ${summary.setCount} séries</div>
               </div>
               <div class="day-button__arrow">Démarrer ›</div>
             </button>
@@ -11690,40 +11692,18 @@ function renderPremiumDashboard() {
 
   return `
     <section class="stack-md">
-      <article class="dashboard-hero" data-accent-day="${heroTheme.accentDay}">
+      <article class="dashboard-hero dashboard-hero--quiet" data-accent-day="${heroTheme.accentDay}">
         <div class="dashboard-hero__content">
-          <div class="dashboard-hero__top">
-            <span class="dashboard-hero__badge">${heroBadge}</span>
-            <span class="dashboard-hero__tag">${heroDay}</span>
-          </div>
-
           <div class="dashboard-hero__copy">
-            <div class="label dashboard-hero__label">Programme actif</div>
-            <div class="dashboard-hero__program">${activeProgramDisplay}</div>
-            <h2 class="dashboard-hero__title">${heroDay.toUpperCase()}</h2>
-            <div class="dashboard-hero__subtag">${heroTheme.subtitle}</div>
-            <div class="dashboard-hero__cue">${heroTheme.cue}</div>
+            <p class="dashboard-hero__eyebrow">${heroBadge}</p>
+            <h2 class="dashboard-hero__title">${escapeFocusText(heroDay)}</h2>
+            <p class="dashboard-hero__muscles">${escapeFocusText(formatDashboardMuscles(heroTheme))}</p>
             <p class="dashboard-hero__text">${heroCopy}</p>
           </div>
 
           <button class="button button--primary dashboard-hero__start" ${heroActionAttrs}>
             ${heroActionLabel}
           </button>
-
-          <div class="dashboard-hero__stats">
-            <div class="dashboard-hero__stat">
-              <span class="dashboard-hero__stat-value">${weeklySessions}</span>
-              <span class="dashboard-hero__stat-label">Semaine</span>
-            </div>
-            <div class="dashboard-hero__stat">
-              <span class="dashboard-hero__stat-value">${sessionCount}</span>
-              <span class="dashboard-hero__stat-label">Total</span>
-            </div>
-            <div class="dashboard-hero__stat">
-              <span class="dashboard-hero__stat-value">${recentSets}</span>
-              <span class="dashboard-hero__stat-label">Series 7j</span>
-            </div>
-          </div>
 
           <div class="dashboard-hero__actions">
             <button class="button button--ghost" data-action="edit-workout-day" data-program-day="${heroDay}">
@@ -11736,6 +11716,15 @@ function renderPremiumDashboard() {
               Voir ma progression
             </button>
           </div>
+
+          <div class="dashboard-hero__foot">
+            <p class="dashboard-hero__active-program">Programme actif : <span>${escapeFocusText(activeProgramDisplay)}</span></p>
+            <dl class="dashboard-hero__stats" aria-label="Statistiques d’entraînement">
+              <div><dt>Séances cette semaine</dt><dd>${weeklySessions}</dd></div>
+              <div><dt>Séances au total</dt><dd>${sessionCount}</dd></div>
+              <div><dt>Séries sur 7 jours</dt><dd>${recentSets}</dd></div>
+            </dl>
+          </div>
         </div>
       </article>
 
@@ -11745,10 +11734,9 @@ function renderPremiumDashboard() {
 
       <div class="dashboard-section-head">
         <div>
-          <div class="label">Choix des seances</div>
-          <h3 class="section-title dashboard-section-head__title">Ton split premium</h3>
+          <h3 class="section-title dashboard-section-head__title">Toutes tes séances</h3>
         </div>
-        <div class="muted">${getProgramDays().length} blocs</div>
+        <div class="muted">${getProgramDays().length} séances</div>
       </div>
 
       ${renderPremiumDayList()}
@@ -12216,8 +12204,8 @@ function renderWorkout() {
 function getScreenMeta(screen = state.screen) {
   return {
     dashboard: {
-      title: "Dashboard",
-      kicker: "Overview",
+      title: "Chrono",
+      kicker: "Accueil",
       navLabel: "Accueil",
     },
     workout: {
@@ -12241,8 +12229,8 @@ function getScreenMeta(screen = state.screen) {
       navLabel: "Config",
     },
   }[screen] || {
-    title: "Dashboard",
-    kicker: "Overview",
+    title: "Chrono",
+    kicker: "Accueil",
     navLabel: "Accueil",
   };
 }

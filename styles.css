@@ -6235,3 +6235,45 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 .finish-advice__stable summary { cursor: pointer; padding: 10px 0; }
 .session-finish__save { width: 100%; }
 .workout-feedback [role="status"]:empty { display: none; }
+
+/* Accueil : ne donner la couleur forte qu'au prochain geste. */
+.dashboard-hero--quiet::before { opacity: .46; }
+.dashboard-hero--quiet .dashboard-hero__content { gap: 16px; }
+.dashboard-hero--quiet .dashboard-hero__copy { gap: 6px; max-width: 100%; }
+.dashboard-hero--quiet .dashboard-hero__title {
+  font-size: clamp(36px, 9.5vw, 52px);
+  line-height: 1;
+  letter-spacing: -.05em;
+  overflow-wrap: anywhere;
+}
+.dashboard-hero__eyebrow, .dashboard-hero__muscles, .dashboard-hero__active-program { margin: 0; }
+.dashboard-hero__eyebrow { color: #b7c8bf; font-size: 13px; font-weight: 720; }
+.dashboard-hero__muscles { color: #e2eae5; font-size: 15px; }
+.dashboard-hero--quiet .dashboard-hero__text { color: #b6c4bd; font-size: 13px; }
+.dashboard-hero--quiet .dashboard-hero__actions { gap: 8px; }
+.dashboard-hero--quiet .dashboard-hero__actions .button {
+  background: rgba(15, 23, 19, .5);
+  border-color: rgba(255,255,255,.1);
+  box-shadow: none;
+  min-height: 44px;
+}
+.dashboard-hero--quiet .dashboard-hero__actions .dashboard-hero__history {
+  border-color: transparent;
+  background: transparent;
+  color: #c3d0c8;
+}
+.dashboard-hero__foot { border-top: 1px solid rgba(255,255,255,.12); padding-top: 13px; }
+.dashboard-hero__active-program { color: #b7c4bd; font-size: 12px; }
+.dashboard-hero__active-program span { color: #e2eae5; }
+.dashboard-hero--quiet .dashboard-hero__stats { margin: 10px 0 0; gap: 10px; }
+.dashboard-hero--quiet .dashboard-hero__stats div { display: grid; align-content: start; gap: 3px; }
+.dashboard-hero--quiet .dashboard-hero__stats dd {
+  order: -1;
+  margin: 0;
+  color: #e3ebe6;
+  font-size: 16px;
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-hero--quiet .dashboard-hero__stats dt { color: #b7c4bd; font-size: 11px; line-height: 1.25; }
+.workout-day-choice .day-button__details { margin-top: 6px; color: #bac8c0; font-size: 12px; }
