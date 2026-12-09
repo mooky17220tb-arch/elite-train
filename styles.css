@@ -6277,3 +6277,63 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 }
 .dashboard-hero--quiet .dashboard-hero__stats dt { color: #b7c4bd; font-size: 11px; line-height: 1.25; }
 .workout-day-choice .day-button__details { margin-top: 6px; color: #bac8c0; font-size: 12px; }
+
+/* Surfaces d’accueil : teintes par séance, sans illustration sous le texte. */
+.dashboard-hero--quiet,
+.workout-day-choice .day-button {
+  --home-card-tint: 125, 172, 151;
+  background:
+    radial-gradient(ellipse at 98% 4%, rgba(var(--home-card-tint), .20), transparent 68%),
+    linear-gradient(115deg, #0b100f 18%, #131b19 100%);
+  border-color: rgba(var(--home-card-tint), .26);
+}
+.dashboard-hero--quiet[data-accent-day="Push"],
+.workout-day-choice .day-button[data-theme-day="Push"] { --home-card-tint: 218, 147, 122; }
+.dashboard-hero--quiet[data-accent-day="Pull"],
+.workout-day-choice .day-button[data-theme-day="Pull"] { --home-card-tint: 106, 170, 212; }
+.dashboard-hero--quiet[data-accent-day="Legs"],
+.workout-day-choice .day-button[data-theme-day="Legs"] { --home-card-tint: 208, 175, 107; }
+.dashboard-hero--quiet[data-accent-day="Upper"],
+.workout-day-choice .day-button[data-theme-day="Upper"] { --home-card-tint: 116, 196, 159; }
+
+.dashboard-hero.dashboard-hero--quiet[data-accent-day]::before,
+.dashboard-hero.dashboard-hero--quiet[data-accent-day]::after,
+.workout-day-choice .day-button::before,
+.workout-day-choice .day-button::after {
+  content: none;
+  background-image: none;
+}
+.dashboard-hero--quiet .dashboard-hero__content { backdrop-filter: none; }
+.workout-day-choice .day-button {
+  box-shadow: inset 3px 0 0 rgba(var(--home-card-tint), .70), 0 14px 28px rgba(0,0,0,.18);
+}
+.workout-day-choice .day-button__arrow {
+  background: rgba(var(--home-card-tint), .10);
+  border: 1px solid rgba(var(--home-card-tint), .18);
+  backdrop-filter: none;
+}
+.workout-day-choice .day-button:focus-visible {
+  outline: 2px solid rgb(var(--home-card-tint));
+  outline-offset: 3px;
+}
+.dashboard-hero__intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dashboard-hero__intro .dashboard-hero__copy { min-width: 0; }
+.session-muscle-labels { display: flex; flex-wrap: wrap; gap: 5px; }
+.session-muscle-labels > span {
+  padding: 3px 7px; border-radius: 999px;
+  border: 1px solid rgba(var(--home-card-tint), .28);
+  background: rgba(var(--home-card-tint), .10);
+  color: #e4eee8; font-size: 11px; line-height: 1.2; font-weight: 720;
+}
+.session-muscle-map { display: inline-flex; gap: 4px; flex: 0 0 auto; align-items: center; }
+.session-muscle-map svg { width: clamp(24px, 8vw, 37px); height: auto; overflow: visible; }
+.session-muscle-base { fill: #202b28; stroke: #53645d; stroke-width: 1; }
+.session-muscle-highlight { fill: rgb(var(--home-card-tint)); }
+.workout-day-choice .day-button { align-items: center; justify-content: flex-start; gap: 10px; }
+.workout-day-choice .day-button > div:first-child { flex: 1 1 auto; min-width: 0; }
+.workout-day-choice .day-button__title { overflow-wrap: anywhere; }
+.workout-day-choice .day-button__arrow { flex: 0 0 auto; width: 36px; height: 36px; margin-left: auto; }
+@media (max-width: 360px) {
+  .workout-day-choice .day-button { gap: 6px; padding-inline: 14px; }
+  .workout-day-choice .day-button__arrow { width: 29px; height: 34px; }
+}
