@@ -6123,3 +6123,78 @@ body::before {
     font-size: 11px;
   }
 }
+
+/* Keep Focus on one screen: use the existing header and rep-label row. */
+.workout-entry-label { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+.workout-entry-field .workout-entry-label .label { margin-bottom: 0; }
+.effort-toggle { min-height: 28px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--text); background: var(--panel-2); font: inherit; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.effort-toggle[aria-pressed="true"] { color: #191205; background: #f7bd66; border-color: #f7bd66; }
+.weight-card--focus .weight-card__theme { min-width: 0; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-height: 850px) {
+  .app-shell--focus .page { padding-top: 8px; padding-bottom: 12px; }
+  .workout-shell.workout-shell--focus { gap: 8px; padding: 12px; }
+  .workout-shell--focus .workout-shell__header { gap: 9px; padding-bottom: 7px; }
+  .workout-shell--focus .workout-shell__hero-copy { gap: 4px; }
+  .workout-shell--focus .hero-title { font-size: clamp(24px, 7.5vw, 32px); margin-top: 2px; }
+  .workout-shell--focus .workout-shell__subtitle { display: none; }
+  .workout-shell--focus .workout-shell__tools { gap: 4px; }
+  .workout-shell--focus .workout-shell__tools .workout-tool-button { min-height: 44px; }
+  .workout-shell--focus .history-filter-chip { min-height: 42px; }
+  .workout-shell--focus .weight-card, .workout-shell--focus .plate-card { padding: 9px 13px; }
+  .workout-shell--focus .weight-card__value { font-size: 58px; margin: 3px 0; }
+  .workout-shell--focus .goal-line__chip { min-height: 25px; padding-top: 2px; padding-bottom: 2px; }
+  .workout-shell--focus .fixed-load-progress { margin: 3px 0 0; }
+  .workout-shell--focus .workout-entry-panel { gap: 6px; padding: 8px; }
+  .workout-shell--focus .input--reps, .workout-shell--focus .validation-button--inline { height: 56px; min-height: 56px; }
+  .workout-shell--focus .rep-quick-picks { grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: 5px; }
+  .workout-shell--focus .rep-quick-pick { min-height: 44px; padding: 4px 3px; }
+  .workout-shell--focus .rep-quick-pick span { display: none; }
+  .workout-shell--focus .rep-quick-pick strong { font-size: 15px; }
+}
+
+/* Load shortcuts share the weight row; they do not add another row. */
+.weight-card--focus .weight-card__value--adjustable {
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between;
+  gap: 6px; font-size: clamp(40px, 13vw, 65px); white-space: nowrap;
+}
+.weight-card__number { min-width: 0; }
+.focus-load-controls { display: flex; flex: none; gap: 4px; }
+.focus-load-controls .icon-button { min-width: 44px; min-height: 44px; font-size: 19px; }
+.focus-load-controls .icon-button:disabled { opacity: 0.4; }
+
+/* Exercise art is part of the existing load row; it does not open a new panel. */
+.weight-card--focus .weight-card__value--with-art { display:flex; flex-wrap:nowrap; align-items:center;
+  justify-content:space-between; gap:7px; font-size:clamp(34px,11vw,49px); }
+.weight-card--focus .weight-card__value--with-art .weight-card__number {white-space:nowrap; flex:none}
+.weight-card--focus .weight-card__value--with-art .weight-card__free {min-width:0}
+.target-muscle-thumb {display:block;flex:0 0 auto;width:clamp(54px,17vw,74px);aspect-ratio:1;border-radius:14px;
+  border:1px solid #335347;background-color:#080c0a;background-repeat:no-repeat; margin-left:auto;}
+@media(max-width:390px){.weight-card--focus .weight-card__value--with-art{font-size:36px}}
+.weight-card--focus .weight-card__value--with-art.weight-card__value--adjustable {
+  display:grid; grid-template-columns:minmax(0,1fr) auto clamp(54px,16vw,72px); column-gap:6px;
+}
+.weight-card--focus .weight-card__value--with-art .weight-card__number {
+  min-width:0; font-size:clamp(28px,8.5vw,43px); letter-spacing:-.06em;
+}
+.weight-card--focus .weight-card__value--with-art .weight-card__unit {font-size:clamp(12px,3.8vw,16px)}
+.weight-card--focus .weight-card__value--with-art .focus-load-controls .icon-button {
+  box-sizing:border-box; width:44px; min-width:44px; height:44px; min-height:44px; padding:0;
+}
+.weight-card--focus .weight-card__value--with-art .target-muscle-thumb {width:clamp(54px,16vw,72px)}
+
+/* Separate workout editing from program selection, without touching Focus. */
+.workout-day-choice { display:grid; gap:5px; }
+.workout-day-choice > .button { justify-self:end; min-height:44px; }
+.planner-options { padding:9px 0; color:inherit; }
+.planner-options > summary { cursor:pointer; padding:6px; }
+.planner-options[open] > summary { margin-bottom:10px; }
+.exercise-editor-sheet { grid-template-rows:auto minmax(0,1fr) auto; max-height:calc(100dvh - 36px - env(safe-area-inset-bottom)); gap:12px; }
+.exercise-editor-scroll { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:2px 6px 6px 2px; }
+.onboarding-card__actions .button { white-space:normal; }
+.plan-path { display:flex; gap:8px; flex-wrap:wrap; }
+.plan-path .button { min-height:40px; }
+.onboarding-card__actions:has([data-first-run]) { display:grid; grid-template-columns:1fr; gap:8px; }
+.plan-path + .program-editor { min-width:0; }
+.program-editor .program-entry, .program-editor .program-series-group { min-width:0; }

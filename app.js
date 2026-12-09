@@ -314,10 +314,10 @@ const PROGRAM_EDITOR_SECTION_FILTERS = [
 
 const LOAD_EQUIPMENT_PROFILES = {
   generic: "Autre machine / charge libre",
-  dumbbell: "Halteres - pas de 1,5 kg",
+  dumbbell: "Haltères : 4 kg, puis +1,5 kg",
   barbell: "Barre libre avec disques",
   "ft2-pulley": "Inspire FT2 - une poulie",
-  "ft2-stack": "Inspire FT2 - poids choisi sur une colonne",
+  "ft2-stack": "Inspire FT2 · poids sur une colonne",
   "ft2-dual": "Inspire FT2 - deux cables reunis",
   "ft2-smith": "Inspire FT2 - barre guidee",
   "ft2-smith-x2": "Inspire FT2 - barre avec multiplicateur",
@@ -390,6 +390,36 @@ const state = {
 };
 
 const root = document.getElementById("app");
+let storageBaseline = null;
+const STORAGE_CONFLICT_MESSAGE = "Une autre fenêtre a sauvegardé après l’ouverture de celle-ci.";
+function escapeFocusText(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[character]);
+}
+
+function getStorageSnapshot() {
+  return [localStorage.getItem(STORAGE_KEY), localStorage.getItem(STORAGE_BACKUP_KEY)];
+}
+
+function checkStorageBaseline() {
+  try {
+    const current = getStorageSnapshot();
+    if (storageBaseline && current.some((value, i) => value !== storageBaseline[i])) {
+      state.storageMeta.externalChange = true;
+      state.storageMeta.saveError = STORAGE_CONFLICT_MESSAGE;
+      syncStorageWarning();
+      return false;
+    }
+    storageBaseline = current;
+    state.storageMeta.externalChange = false;
+    return true;
+  } catch (error) {
+    state.storageMeta.saveError = "Impossible de vérifier la sauvegarde locale.";
+    syncStorageWarning();
+    return false;
+  }
+}
 let restAudioContext = null;
 let restAudioElement = null;
 let restAudioUrl = "";
@@ -1439,9 +1469,18 @@ function getSettingsForEntry(entry, day = state.day) {
   const candidates = (entry.fixedLoad ? getFixedExerciseEntries(entry, day) : [entry])
     .map((item) => state.exerciseData[getProgramEntryKey(item, day)]).filter(Boolean);
   const numeric = candidates.filter((item) => isNumericLoad(item.load)).sort((a, b) => a.load - b.load);
-  return numeric[0] || candidates[0] || {
+  const settings = numeric[0] || candidates[0] || {
     load: entry.defaultLoad, loadLabel: entry.loadLabel, deload: false,
   };
+  const equipment = getLoadEquipment(entry, day);
+  if (equipment.profile === "ft2-stack") {
+    return equipment.ft2ColumnConfirmed && getFt2ColumnLoads().some((option) => option.load === settings.load)
+      ? settings : { load: null, loadLabel: "Choisir la colonne", deload: false };
+  }
+  if (equipment.profile !== "dumbbell" || !isNumericLoad(settings.load)) return settings;
+  // Offer a real, conservative working weight without rewriting training history.
+  const load = roundDumbbellLoadDown(settings.load);
+  return { ...settings, load, loadLabel: `${load} kg` };
 }
 
 function setExerciseLoad(entry, settings, day = entry?.day || state.day, data = state.exerciseData) {
@@ -1483,7 +1522,7 @@ function getFixedProgressionResult(entry, records = []) {
     && item.fixedProgression?.groupKey === plan.groupKey);
   const equipment = JSON.stringify(sanitizeLoadEquipment(entry.loadEquipment));
   const matches = (item) => item.load === plan.load && item.minReps === plan.minReps
-    && item.maxReps === plan.maxReps && item.reps >= plan.maxReps
+    && item.maxReps === plan.maxReps && item.reps >= plan.maxReps && !(item.rpe >= 9.5)
     && JSON.stringify(sanitizeLoadEquipment(item.loadEquipment)) === equipment
     && JSON.stringify(sanitizeFixedProgression(item.fixedProgression)) === JSON.stringify(plan);
   const reached = plan.slotKeys.filter((key) => {
@@ -3322,7 +3361,7 @@ function getMinimumLoad(kind) {
   return {
     barbell: 20,
     machine: 2.5,
-    dumbbell: 1.5,
+    dumbbell: DUMBBELL_MIN_KG,
     isolation: 1,
   }[kind] ?? 0;
 }
@@ -3350,6 +3389,7 @@ function sanitizeLoadEquipment(value = {}) {
     barWeight: sanitizeDecimalNumber(value?.barWeight, 20, 1, 50),
     ft2Plates: value?.ft2Plates === 21 ? 21 : 16,
     ft2AddOn: value?.ft2AddOn === true,
+    ...(value?.profile === "ft2-stack" ? { ft2ColumnConfirmed: value.ft2ColumnConfirmed !== false } : {}),
   };
 }
 
@@ -3367,20 +3407,40 @@ function getLoadEquipmentKey(entry = getActiveExercise(), day = entry?.day || st
 
 function getLoadEquipment(entry = getActiveExercise(), day = entry?.day || state.day) {
   const saved = state.loadEquipment[getLoadEquipmentKey(entry, day)];
+  // Old cable-resistance settings are preserved, but never treated as column weights.
+  if (saved?.profile?.startsWith("ft2-") && saved.profile !== "ft2-stack") {
+    return sanitizeLoadEquipment({ profile: "ft2-stack", ft2ColumnConfirmed: false });
+  }
   if (saved) return sanitizeLoadEquipment(saved);
-  const name = String(entry?.exercise || "").toLowerCase();
+  const name = String(entry?.exercise || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const profile = entry?.kind === "dumbbell" || name.includes("haltere") ? "dumbbell"
-    : /smith|barre guidee/.test(name) ? "ft2-smith"
-    : /poulie|cable/.test(name) ? "ft2-pulley"
+    : (entry?.kind === "machine" || /smith|barre guidee|poulie|cable|tirage vertical/.test(name)) ? "ft2-stack"
     : entry?.kind === "barbell" ? "barbell" : "generic";
-  return sanitizeLoadEquipment({ profile });
+  return sanitizeLoadEquipment({ profile, ft2ColumnConfirmed: false });
 }
 
 function isFt2Equipment(equipment) {
   return equipment.profile.startsWith("ft2-");
 }
 
+const FT2_COLUMN_STEP_KG = 4.5;
+const FT2_COLUMN_ADD_ON_KG = 2;
+const FT2_COLUMN_LIMIT_KG = 100;
+function getFt2ColumnLoads() {
+  return Array.from({ length: Math.floor(FT2_COLUMN_LIMIT_KG / FT2_COLUMN_STEP_KG) },
+    (_, index) => {
+      const base = (index + 1) * FT2_COLUMN_STEP_KG;
+      const label = `Cran ${index + 1}`;
+      const options = [{ load: base, label, addOn: false }];
+      if (base + FT2_COLUMN_ADD_ON_KG <= FT2_COLUMN_LIMIT_KG) {
+        options.push({ load: base + FT2_COLUMN_ADD_ON_KG, label, addOn: true });
+      }
+      return options;
+    }).flat();
+}
+
 function getFt2Loads(equipment) {
+  if (equipment.profile === "ft2-stack") return getFt2ColumnLoads();
   if (!isFt2Equipment(equipment)) return [];
   // FT2: 15 lb head assembly + 15 (or 20) 10 lb plates; pulleys are 2:1.
   // Smith combines both stacks; its multiplier doubles cable resistance, not the 20 lb bar.
@@ -3392,16 +3452,47 @@ function getFt2Loads(equipment) {
   const loads = smith ? [{ load: toKg(bar), label: "Barre seule" }] : [];
   for (let pin = 1; pin <= equipment.ft2Plates; pin += 1) {
     for (const extra of equipment.ft2AddOn ? [0, 5] : [0]) {
-      const stack = 15 + (pin - 1) * 10 + extra;
-      loads.push({ load: toKg(bar + stack * factor),
-        label: `${["ft2-pulley", "ft2-stack"].includes(equipment.profile) ? `Cran ${pin}` : `Crans ${pin} / ${pin}`}${extra ? " + appoint 5 lb" : ""}` });
+      const plateLbs = 15 + (pin - 1) * 10;
+      const stack = plateLbs + extra;
+      loads.push({ load: toKg(bar + stack * factor), stackKg: toKg(stack), plateLbs, extra,
+        label: `${["ft2-pulley", "ft2-stack"].includes(equipment.profile) ? `Cran ${pin}` : `Crans ${pin}/${pin}`}` });
     }
   }
   return loads;
 }
 
+const DUMBBELL_MIN_KG = 4;
+const DUMBBELL_STEP_KG = 1.5;
+
+function dumbbellLoadAt(index) {
+  return DUMBBELL_MIN_KG + Math.max(0, index) * DUMBBELL_STEP_KG;
+}
+
+function roundDumbbellLoadDown(load) {
+  return dumbbellLoadAt(Math.floor((load - DUMBBELL_MIN_KG) / DUMBBELL_STEP_KG + 1e-8));
+}
+
+function formatFt2Pin(option) {
+  if (!option) return "";
+  if (option.plateLbs == null) return option.label;
+  return `${option.label} · ${option.plateLbs} lb${option.extra ? " + appoint" : ""}`;
+}
+
+function formatFt2Option(option, equipment) {
+  const marker = formatFt2Pin(option);
+  const formatKg = (value) => value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+  const kg = `${formatKg(option.load)} kg`;
+  if (option.plateLbs == null || equipment.profile === "ft2-stack") return `${marker} · ${kg}`;
+  return `${marker} (colonne ≈ ${formatKg(option.stackKg)} kg) → ${kg}`;
+}
+
 function getSteppedLoad(load, direction, entry, equipment = getLoadEquipment(entry)) {
   if (!isNumericLoad(load)) return load;
+  if (equipment.profile === "dumbbell") {
+    const index = (load - DUMBBELL_MIN_KG) / DUMBBELL_STEP_KG;
+    return direction === "up" ? dumbbellLoadAt(Math.floor(index + 1e-8) + 1)
+      : Math.min(load, dumbbellLoadAt(Math.ceil(index - 1e-8) - 1));
+  }
   if (isFt2Equipment(equipment)) {
     const loads = getFt2Loads(equipment);
     // An old charge may use a different convention. Do not clamp it silently to the FT2 maximum.
@@ -3410,26 +3501,23 @@ function getSteppedLoad(load, direction, entry, equipment = getLoadEquipment(ent
       : loads.slice().reverse().find((item) => item.load < load - 0.005);
     return next?.load ?? load;
   }
-  const step = equipment.profile === "dumbbell" ? 1.5
-    : equipment.profile === "barbell" ? 2.5 : getIncrement(entry.kind);
-  const minimum = equipment.profile === "dumbbell" ? 1.5
-    : equipment.profile === "barbell" ? equipment.barWeight : getMinimumLoad(entry.kind);
+  const step = equipment.profile === "barbell" ? 2.5 : getIncrement(entry.kind);
+  const minimum = equipment.profile === "barbell" ? equipment.barWeight : getMinimumLoad(entry.kind);
   const next = Math.round((load + (direction === "up" ? step : -step)) * 100) / 100;
   return direction === "up" ? Math.max(load, next) : Math.min(load, Math.max(minimum, next));
 }
 
 function getReducedLoad(load, entry, equipment) {
   if (!isNumericLoad(load)) return load;
+  if (equipment.profile === "dumbbell") return Math.min(load, roundDumbbellLoadDown(load * 0.95));
   if (isFt2Equipment(equipment)) {
     const loads = getFt2Loads(equipment);
     if (load > loads[loads.length - 1].load + 0.01) return load;
     const next = loads.slice().reverse().find((item) => item.load <= load * 0.95 + 0.005);
     return Math.min(load, next?.load ?? loads[0].load);
   }
-  const step = equipment.profile === "dumbbell" ? 1.5
-    : equipment.profile === "barbell" ? 2.5 : getIncrement(entry.kind);
-  const minimum = equipment.profile === "dumbbell" ? 1.5
-    : equipment.profile === "barbell" ? equipment.barWeight : getMinimumLoad(entry.kind);
+  const step = equipment.profile === "barbell" ? 2.5 : getIncrement(entry.kind);
+  const minimum = equipment.profile === "barbell" ? equipment.barWeight : getMinimumLoad(entry.kind);
   const steps = Math.max(1, Math.ceil((load * 0.05 - 1e-9) / step));
   return Math.min(load, Math.max(minimum, Math.round((load - steps * step) * 100) / 100));
 }
@@ -3439,7 +3527,11 @@ function updateLoadEquipment(field, value) {
   if (!active || !["profile", "barWeight", "ft2Plates", "ft2AddOn"].includes(field)) return;
   const current = getLoadEquipment(active);
   const optionsOpen = document.querySelector(".equipment-options")?.open;
-  state.loadEquipment[getLoadEquipmentKey(active)] = sanitizeLoadEquipment({ ...current, [field]: value });
+  state.loadEquipment[getLoadEquipmentKey(active)] = sanitizeLoadEquipment({
+    ...current, [field]: value,
+    ...(field === "profile" && value === "ft2-stack" && current.profile !== "ft2-stack"
+      ? { ft2ColumnConfirmed: false } : {}),
+  });
   saveState();
   renderApp();
   const options = document.querySelector(".equipment-options");
@@ -3448,33 +3540,59 @@ function updateLoadEquipment(field, value) {
 
 function applyEquipmentLoad(value) {
   const active = getActiveExercise();
-  const load = sanitizeLoadNumber(value);
-  if (!active || load === null) return;
+  const requested = sanitizeLoadNumber(value);
+  if (!active || requested === null) return;
   const equipment = getLoadEquipment(active);
-  if (isFt2Equipment(equipment) && !getFt2Loads(equipment).some((item) => item.load === load)) return;
+  if (isFt2Equipment(equipment) && !getFt2Loads(equipment).some((item) => item.load === requested)) return;
+  if (equipment.profile === "ft2-stack") {
+    state.loadEquipment[getLoadEquipmentKey(active)] = sanitizeLoadEquipment({ ...equipment, ft2ColumnConfirmed: true });
+  }
+  const load = equipment.profile === "dumbbell" ? roundDumbbellLoadDown(requested) : requested;
   setExerciseLoad(active, { ...getCurrentSettings(), load, loadLabel: `${load} kg` });
   saveState();
   renderApp();
 }
 
-function getAdvice(reps, minReps, maxReps, rpe) {
+function getAdvice(reps, minReps, maxReps, rpe, previousMiss = false) {
   let action = "Garder";
   let type = "hold";
+  const atLimit = rpe >= 9.5;
+  let reason = "";
 
-  if (reps >= maxReps) {
+  if (reps >= maxReps && !atLimit) {
     action = "Augmenter";
     type = "progress";
-  } else if (reps < minReps) {
+  } else if (reps < minReps && previousMiss) {
     action = "Baisser 5%";
     type = "reduce";
+    reason = "Deux séances sous la cible à charge comparable.";
+  } else if (reps < minReps) {
+    reason = "Une seule série sous la cible : garde la charge et réévalue à la prochaine séance.";
+  } else if (atLimit) {
+    reason = "Série à la limite : garde la charge.";
   }
 
   return {
     type,
     action,
     label: `Prochaine seance : ${action}`,
-    fatigue: rpe >= 9.5 && reps <= minReps ? "Fatigue elevee detectee" : "",
+    reason,
+    fatigue: atLimit && reps <= minReps ? "Fatigue elevee detectee" : "",
   };
+}
+
+function getRecordedSetAdvice(entry) {
+  const cutoff = entry.date ? Date.parse(entry.date) : Infinity;
+  const previous = state.history.reduce((latest, item) => {
+    const when = Date.parse(item.date);
+    if (!entry.key || item.key !== entry.key || !(when < cutoff)) return latest;
+    if (entry.loadEquipment?.profile === "ft2-stack" && item.loadEquipment?.profile !== "ft2-stack") return latest;
+    return !latest || when > Date.parse(latest.date) ? item : latest;
+  }, null);
+  const previousMiss = Boolean(previous && isNumericLoad(entry.load) && previous.load === entry.load
+    && previous.minReps === entry.minReps && previous.maxReps === entry.maxReps
+    && previous.reps < entry.minReps);
+  return getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe, previousMiss);
 }
 
 function getAdvicePresentation(advice, entry) {
@@ -3569,7 +3687,7 @@ function getNextLoadSettingsFromEntry(entry, records = []) {
     return { load: result.load, loadLabel: isNumericLoad(result.load) ? `${result.load} kg` : entry.loadLabel,
       deload: false };
   }
-  const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
+  const advice = getRecordedSetAdvice(entry);
   let nextLoad = entry.load;
   let deload = false;
   // Legacy records keep their original convention; new records snapshot the selected equipment.
@@ -3583,10 +3701,6 @@ function getNextLoadSettingsFromEntry(entry, records = []) {
 
   if (advice.action === "Baisser 5%" && isNumericLoad(entry.load)) {
     nextLoad = getReducedLoad(entry.load, entry, equipment);
-    deload = true;
-  }
-
-  if (advice.fatigue) {
     deload = true;
   }
 
@@ -3723,21 +3837,23 @@ function getCurrentSettings() {
 
 function getLastPerformance() {
   const key = getExerciseKey();
-  return state.history.find((item) => item.key === key) || null;
+  const oneColumn = getLoadEquipment().profile === "ft2-stack";
+  return state.history.find((item) => item.key === key
+    && (!oneColumn || item.loadEquipment?.profile === "ft2-stack")) || null;
 }
 
 function getLoadAdvice(entry, records = state.pendingSession) {
   if (entry.fixedLoad) {
     const result = getFixedProgressionResult(entry, records);
     const action = result.type === "progress" ? "Augmenter" : "Garder";
-    return { type: result.type, action, label: `Prochaine seance : ${action}`, fatigue: "" };
+    return { type: result.type, action, nextLoad: result.load, label: `Prochaine seance : ${action}`, fatigue: "" };
   }
-  const advice = getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe);
+  const advice = getRecordedSetAdvice(entry);
   const next = getNextLoadSettingsFromEntry(entry);
-  if (isNumericLoad(entry.load) && next.load === entry.load && advice.type !== "hold") {
-    return { ...advice, type: "hold", action: "Garder", label: "Prochaine seance : Garder" };
+  if ((!isNumericLoad(entry.load) || next.load === entry.load) && advice.type !== "hold") {
+    return { ...advice, type: "hold", action: "Garder", nextLoad: next.load, label: "Prochaine seance : Garder" };
   }
-  return advice;
+  return { ...advice, nextLoad: next.load };
 }
 
 function getCurrentAdvice() {
@@ -3933,6 +4049,9 @@ function getValidationButtonState(advice = getCurrentAdvice()) {
   }
 
   const verdict = getAdviceShortLabel(advice.type);
+  if (advice.type !== "hold" && isNumericLoad(advice.nextLoad)) {
+    verdict.label = `${formatCompactNumber(advice.nextLoad)} kg`;
+  }
 
   return {
     tone: advice.type,
@@ -4004,6 +4123,7 @@ function reopenLastPendingSet(prefill = false) {
   state.workoutSectionFilter = "all";
   state.currentIndex = Math.max(0, getExerciseIndexForEntry(lastEntry, lastEntry.day));
   state.repsInput = prefill ? String(lastEntry.reps) : "";
+  state.rpe = prefill ? lastEntry.rpe : 8;
   state.selectedChartKey = lastEntry.key || state.selectedChartKey;
 
   if (!state.pendingSession.length) {
@@ -4306,8 +4426,8 @@ function renderProgramTemplatePreviewOverlay() {
   if (!template) return "";
 
   const previewProgram = createProgramTemplate(template.id);
-  const hasWorkoutInProgress =
-    state.pendingSession.length > 0 || state.timer.active || state.workoutFinished;
+  const workoutInProgress = hasWorkoutInProgress();
+  const alreadyActive = state.programTemplateId === template.id;
   const accentDay = getDayTheme(template.days[0]).accentDay;
   const goalMeta = template.goal ? getProgramPlannerGoalMeta(template.goal) : null;
   const constraintMeta = template.constraint ? getProgramPlannerConstraintMeta(template.constraint) : null;
@@ -4345,15 +4465,8 @@ function renderProgramTemplatePreviewOverlay() {
             ${template.note ? `<div class="template-preview__note">${template.note}</div>` : ""}
           </div>
 
-          ${
-            hasWorkoutInProgress
-              ? `
-                <div class="template-preview__warning">
-                  Une seance est en cours. Si tu valides ce programme, elle sera remplacee.
-                </div>
-              `
-              : ""
-          }
+          <p class="program-hint">${alreadyActive ? "C’est déjà ton programme actif." : "Ce choix remplace les séances prévues. Ton historique reste intact."}</p>
+          ${!alreadyActive && workoutInProgress ? '<p class="template-preview__warning">Termine ta séance en cours avant de changer de programme.</p>' : ""}
 
           ${
             availablePreviewDays.length > 1
@@ -4413,11 +4526,11 @@ function renderProgramTemplatePreviewOverlay() {
         <div class="sheet-card__actions">
           <button class="button button--ghost" data-action="close-program-template-preview">Retour</button>
           <button
-            class="button ${hasWorkoutInProgress ? "button--danger" : "button--primary"}"
+            class="button button--primary"
             data-action="apply-program-template"
-            data-template-id="${template.id}"
+            data-template-id="${template.id}" ${alreadyActive || workoutInProgress ? "disabled" : ""}
           >
-            ${hasWorkoutInProgress ? "Valider et remplacer" : "Valider ce programme"}
+            ${alreadyActive ? "Programme actuel" : "Utiliser ce programme"}
           </button>
         </div>
       </article>
@@ -5593,6 +5706,10 @@ function applyPersistedState(parsed) {
     state.program = applyRecommendedRestProfile(state.program);
   }
 
+  if (state.timer.active && state.timer.seconds > 0 && !state.timerEndsAt) {
+    // Migrate old sessions saved before the timer carried a deadline.
+    state.timerEndsAt = getTimerEndTimestamp(state.timer.seconds);
+  }
   if (state.timer.active && state.timerEndsAt > 0) {
     const remainingMs = state.timerEndsAt - Date.now();
     if (remainingMs <= 0) {
@@ -5614,6 +5731,7 @@ function saveState() {
     syncStorageWarning();
     return false;
   }
+  if (!checkStorageBaseline()) return false;
   let payload;
   let serialized;
   try {
@@ -5643,6 +5761,8 @@ function saveState() {
     console.error("Erreur sauvegarde backup local", error);
   }
 
+  if (mainSaved) storageBaseline[0] = serialized;
+  if (backupSaved) storageBaseline[1] = serialized;
   if (mainSaved || backupSaved) state.storageMeta.lastSavedAt = payload.savedAt;
   state.storageMeta.backupAvailable = backupSaved || Boolean(readStorageItemSafely(STORAGE_BACKUP_KEY));
 
@@ -5661,6 +5781,11 @@ function saveState() {
 
 function renderStorageWarning() {
   if (!state.storageMeta.saveError) return "";
+  if (state.storageMeta.externalChange) {
+    return `<div class="storage-warning">${STORAGE_CONFLICT_MESSAGE} Tes saisies ici n’ont pas écrasé la sauvegarde récente.
+      Exporte-les avant d’actualiser. <button class="button button--ghost button--compact"
+      data-action="export-backup">Exporter cette fenêtre</button></div>`;
+  }
   if (state.storageMeta.recoveryBlocked) {
     return `<p class="storage-warning">Les copies locales ne sont pas lisibles. Les originaux sont conserves,
       mais les nouvelles modifications ne seront pas sauvegardees. Importe une sauvegarde depuis Config.</p>`;
@@ -5674,6 +5799,8 @@ function syncStorageWarning() {
   if (!warning) return;
   warning.innerHTML = renderStorageWarning();
   warning.hidden = !state.storageMeta.saveError;
+  const exportButton = warning.querySelector('[data-action="export-backup"]');
+  if (exportButton) exportButton.onclick = exportBackup;
 }
 
 function readStorageItemSafely(key) {
@@ -5687,8 +5814,8 @@ function readStorageItemSafely(key) {
 
 function restoreState() {
   try {
-    const raw = readStorageItemSafely(STORAGE_KEY);
-    const backupRaw = readStorageItemSafely(STORAGE_BACKUP_KEY);
+    const [raw, backupRaw] = getStorageSnapshot();
+    storageBaseline = [raw, backupRaw];
     state.storageMeta.backupAvailable = Boolean(backupRaw);
     const candidates = [];
     for (const [value, recoveredFromBackup] of [[raw, false], [backupRaw, true]]) {
@@ -5707,7 +5834,6 @@ function restoreState() {
       try {
         hydrateState(candidate.parsed);
         state.storageMeta.recoveredFromBackup = candidate.recoveredFromBackup;
-        saveState();
         return;
       } catch (error) {
         console.error("Restauration locale impossible", error);
@@ -5817,6 +5943,12 @@ function handleValidation() {
   const active = getActiveExercise();
   const reps = parseRepsInput();
   if (!active || state.workoutFinished || reps === null) return;
+  if (getLoadEquipment(active).profile === "ft2-stack" && !isNumericLoad(getCurrentSettings().load)) {
+    state.showPlates = true;
+    renderApp();
+    document.getElementById("ft2-load")?.focus({ preventScroll: true });
+    return;
+  }
   if (!state.workoutStartedAt) {
     state.workoutStartedAt = new Date().toISOString();
   }
@@ -5849,6 +5981,7 @@ function handleValidation() {
   state.timerTotalSeconds = isLastExercise ? 0 : active.rest;
   state.timerEndsAt = isLastExercise || active.rest <= 0 ? 0 : getTimerEndTimestamp(active.rest);
   state.repsInput = "";
+  state.rpe = 8;
 
   if (!isLastExercise && active.rest > 0) {
     scheduleRestSound(active.rest);
@@ -5920,8 +6053,17 @@ function finalizeWorkout() {
 
 function clearAllData() {
   if (!window.confirm("Effacer definitivement toutes tes donnees, programmes et seances ? Exporte une sauvegarde avant de continuer.")) return;
-  localStorage.removeItem(STORAGE_KEY);
-  localStorage.removeItem(STORAGE_BACKUP_KEY);
+  if (!checkStorageBaseline()) return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    storageBaseline[0] = null;
+    localStorage.removeItem(STORAGE_BACKUP_KEY);
+    storageBaseline[1] = null;
+  } catch (error) {
+    state.storageMeta.saveError = "Réinitialisation incomplète.";
+    syncStorageWarning();
+    return;
+  }
   state.program = createProgramCopy();
   state.programTemplateId = "ppl-upper-4";
   state.programTemplateTitle = "PPL + Upper";
@@ -6035,32 +6177,42 @@ function setBodyChartField(field) {
   renderApp();
 }
 
-function exportBackup() {
+async function exportBackup() {
   const exportStamp = new Date().toISOString();
-  state.storageMeta.lastExportedAt = exportStamp;
-  state.storageMeta.exportCount = sanitizePositiveInteger(state.storageMeta.exportCount, 0, 0) + 1;
-
+  const exportCount = sanitizePositiveInteger(state.storageMeta.exportCount, 0, 0) + 1;
+  const stamp = exportStamp.replace(/[:T]/g, "-").slice(0, 16);
+  const filename = `elite-train-backup-${stamp}.json`;
   const payload = {
     version: STORAGE_SCHEMA_VERSION,
     exportedAt: exportStamp,
     source: "elite-train-iphone",
-    data: buildPersistedState(),
+    data: { ...buildPersistedState(), lastExportedAt: exportStamp, backupExportCount: exportCount },
   };
-
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  const stamp = exportStamp.replace(/[:T]/g, "-").slice(0, 16);
-
-  link.href = url;
-  link.download = `elite-train-backup-${stamp}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  let shared = false;
+  if (typeof File === "function" && navigator.canShare && navigator.share) {
+    const files = [new File([blob], filename, { type: blob.type })];
+    try {
+      if (navigator.canShare({ files })) {
+        await navigator.share({ files, title: "Sauvegarde Elite Train" });
+        shared = true;
+      }
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+  }
+  if (!shared) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  state.storageMeta.lastExportedAt = exportStamp;
+  state.storageMeta.exportCount = exportCount;
   saveState();
   renderApp();
 }
@@ -6095,6 +6247,10 @@ async function importBackupFromFile(file) {
       return;
     }
 
+    if (!checkStorageBaseline()) {
+      window.alert("Une autre fenêtre a sauvegardé. Exporte tes saisies ici et actualise avant d’importer.");
+      return;
+    }
     hydrateState(importedState);
     clearScheduledRestSound();
     const saved = saveState();
@@ -6235,7 +6391,8 @@ function createNewProgramEntry(day) {
   return nextEntry;
 }
 
-function openProgramEntryEditor(day, index = -1) {
+function openProgramEntryEditor(day, index = -1, replaceStart = null) {
+  if (state.day === day && hasWorkoutInProgress()) return;
   const dayEntries = state.program[day] || [];
   const entry = index >= 0 ? dayEntries[index] : createNewProgramEntry(day);
   if (!entry) return;
@@ -6243,6 +6400,7 @@ function openProgramEntryEditor(day, index = -1) {
   state.programEntryEditor = {
     day,
     index,
+    replaceStart,
     autoRest: entry.rest === getRecommendedRest(entry),
     presetGroup: getDefaultProgramPresetGroup(day, entry.exercise),
     showAdvanced: index >= 0,
@@ -6403,7 +6561,35 @@ function bumpProgramEntryRest(day, index, delta) {
 function saveProgramEntryEditor() {
   if (!state.programEntryEditor) return;
 
-  const { day, index, draft, autoRest } = state.programEntryEditor;
+  const { day, index, draft, autoRest, replaceStart } = state.programEntryEditor;
+  if (state.day === day && hasWorkoutInProgress()) return;
+  if (replaceStart !== null && replaceStart !== undefined) {
+    const block = getProgramExerciseBlock(day, replaceStart);
+    const name = sanitizePlainText(draft.exercise, "");
+    if (!block || !name || name === "Nouvel exercice") {
+      window.alert("Choisis un exercice dans la liste ou écris son nom.");
+      return;
+    }
+    if ((state.program[day] || []).some(entry => entry.exercise.toLowerCase() === name.toLowerCase())) {
+      window.alert("Cet exercice est déjà dans la séance. Choisis-en un autre.");
+      return;
+    }
+    const entries = [...state.program[day]];
+    for (let i = block.startIndex; i <= block.endIndex; i++) {
+      const old = entries[i];
+      entries[i] = normalizeProgramEntry({ ...old, exercise: name, kind: draft.kind,
+        defaultLoad: isNumericLoad(draft.defaultLoad) ? Number(draft.defaultLoad) : 0,
+        loadLabel: draft.loadLabel, trackingSeries: undefined });
+    }
+    state.program = { ...state.program, [day]: entries };
+    state.programTemplateId = "";
+    state.programTemplateTitle = "Programme perso";
+    state.programEntryEditor = null;
+    ensureSelectedChartKeyIsValid();
+    saveState();
+    renderApp();
+    return;
+  }
   const dayEntries = [...(state.program[day] || [])];
   const currentEntry = index >= 0 ? dayEntries[index] : null;
   const fallbackEntry = currentEntry || createNewProgramEntry(day);
@@ -6554,16 +6740,8 @@ function closeProgramTemplatePreview() {
 
 function applyProgramTemplate(templateId) {
   const template = getProgramTemplateById(templateId);
-  if (!template) return;
-
-  const hasWorkoutInProgress =
-    state.pendingSession.length > 0 || state.timer.active || state.workoutFinished;
-  if (
-    hasWorkoutInProgress &&
-    !window.confirm("Appliquer ce programme et effacer la seance en cours ?")
-  ) {
-    return;
-  }
+  if (!template || template.id === state.programTemplateId || hasWorkoutInProgress()) return;
+  if (!state.programTemplateId && !window.confirm("Remplacer ton programme personnalisé ? Ton historique reste intact, mais les séances personnalisées seront remplacées.")) return;
 
   state.program = createProgramTemplate(templateId);
   state.programTemplateId = template.id;
@@ -6579,6 +6757,8 @@ function applyProgramTemplate(templateId) {
   state.programEntryEditor = null;
   state.day = Object.keys(state.program)[0] || "Push";
   state.programEditorDay = state.day;
+  state.screen = "dashboard";
+  state.planSection = "";
   state.pendingSession = [];
   resetWorkoutState();
   ensureSelectedChartKeyIsValid();
@@ -6636,9 +6816,9 @@ function getOnboardingSlides() {
   return [
     {
       label: "Bienvenue",
-      title: "ELITE TRAIN sur iPhone",
+      title: "Prêt pour ta première séance ?",
       text: "Ton carnet d'entrainement, ton timer et ta progression reunis dans une interface simple et propre.",
-      points: ["Programme clair", "Rendu premium", "Navigation rapide"],
+      points: [],
     },
     {
       label: "Comment ca marche",
@@ -6708,6 +6888,11 @@ function renderOnboardingOverlay() {
           </div>
 
           <div class="onboarding-card__actions">
+            ${state.onboardingStep === 0 ? `
+              <button class="button button--primary" data-action="onboarding-finish">Garder le programme proposé</button>
+              <button class="button button--ghost" data-action="choose-program" data-first-run="true">Choisir mon programme</button>
+              <button class="button button--ghost button--compact" data-action="onboarding-next">Voir le guide rapide</button>
+            ` : `
             ${
               state.onboardingStep > 0
                 ? `
@@ -6723,7 +6908,7 @@ function renderOnboardingOverlay() {
             }
             <button class="button button--primary" data-action="${isLast ? "onboarding-finish" : "onboarding-next"}">
               ${isLast ? "Entrer dans l'app" : "Continuer"}
-            </button>
+            </button>`}
           </div>
         </div>
       </article>
@@ -7908,7 +8093,7 @@ function getFatigueProfile(day = "") {
   const weeklySessions = getWeeklySessionCount(7);
   const recentSets = getRecentSets(7);
   const reduceSignals = recentEntries.filter(
-    (entry) => getAdvice(entry.reps, entry.minReps, entry.maxReps, entry.rpe).type === "reduce"
+    (entry) => entry.reps < entry.minReps
   ).length;
   const lowEnergySignals = recentReviews.filter((entry) => entry.energy <= 2).length;
   const painSignals = recentReviews.filter((entry) => entry.pain >= 2).length;
@@ -8244,43 +8429,27 @@ function renderPlateView(settings) {
   const ft2 = isFt2Equipment(equipment);
   const loads = getFt2Loads(equipment);
   const matches = ft2 && loads.some((item) => item.load === settings.load);
-  const ft2Note = equipment.profile === "ft2-pulley" ? "Resistance theorique par poignee (ratio 2:1)."
-    : equipment.profile === "ft2-stack" ? "Poids selectionne sur une colonne, avant reduction par les poulies."
-    : equipment.profile === "ft2-dual" ? "Resistance totale avec deux cables reunis sur un accessoire."
-    : equipment.profile === "ft2-smith-x2" ? "Resistance totale, multiplicateur engage et barre de 20 lb incluse."
-    : "Resistance totale sans multiplicateur, barre de 20 lb incluse.";
+  const confirmFt2 = !ft2 && /tirage vertical|leg curl|leg extension/i.test(getActiveExercise()?.exercise || "");
   return `
     <div class="plate-card stack-md equipment-panel">
       <div class="field-wrap">
         <label class="label" for="load-equipment-profile">Materiel de cet exercice</label>
         <select id="load-equipment-profile" class="select select--editor">
-          ${Object.entries(LOAD_EQUIPMENT_PROFILES).map(([value, label]) =>
+          ${Object.entries(LOAD_EQUIPMENT_PROFILES).filter(([value]) => !value.startsWith("ft2-") || value === "ft2-stack").map(([value, label]) =>
             `<option value="${value}" ${equipment.profile === value ? "selected" : ""}>${label}</option>`).join("")}
         </select>
       </div>
+      ${confirmFt2 ? `<p class="equipment-note">Si tu fais cet exercice sur la FT2, choisis ici le montage que tu utilises. La charge déjà notée ne sera pas convertie automatiquement.</p>` : ""}
       ${ft2 ? `
         <div class="field-wrap">
-          <label class="label" for="ft2-load">Reglage FT2 - kg equivalents</label>
+          <label class="label" for="ft2-load">Poids lu sur une colonne (kg)</label>
           <select id="ft2-load" class="select select--editor">
-            ${!matches ? `<option value="" selected>Actuel : ${formatLoad(settings.load, settings.loadLabel)} - a verifier</option>` : ""}
-            ${loads.map((item) => `<option value="${item.load}" ${item.load === settings.load ? "selected" : ""}>${item.label} : ${item.load} kg</option>`).join("")}
+            ${!matches ? `<option value="" selected>Choisir la graduation sur une colonne</option>` : ""}
+            ${loads.map((item) => `<option value="${item.load}" ${item.load === settings.load ? "selected" : ""}>${item.load.toLocaleString("fr-FR")} kg${item.addOn ? " (avec appoint de 2 kg)" : ""}</option>`).join("")}
           </select>
         </div>
-        <p class="equipment-note">${ft2Note} ${equipment.profile === "ft2-pulley" ? "Pour les ecartes, note le poids d'une poignee, pas la somme des deux."
-          : equipment.profile === "ft2-stack" ? "Garde ce meme repere pour comparer tes seances." : "Meme cran sur les deux colonnes."}</p>
-        ${!matches ? `<p class="equipment-note">Ta charge actuelle reste inchangee. Choisis son equivalent uniquement si tu veux adopter ce repere FT2.</p>` : ""}
-        <details class="equipment-options">
-          <summary>Options FT2 pour cet exercice</summary>
-          <div class="stack-sm">
-            <label class="label" for="ft2-plates">Piles de poids installees</label>
-            <select id="ft2-plates" class="select select--editor">
-              <option value="16" ${equipment.ft2Plates === 16 ? "selected" : ""}>Origine : 165 lb par colonne</option>
-              <option value="21" ${equipment.ft2Plates === 21 ? "selected" : ""}>Extension : 215 lb par colonne</option>
-            </select>
-            <label class="equipment-check"><input type="checkbox" id="ft2-add-on" ${equipment.ft2AddOn ? "checked" : ""} />Utiliser aussi les appoints de 5 lb</label>
-            <p class="equipment-note">Active uniquement le materiel que tu possedes. Profil FT2 classique, pas FT2 Pro.</p>
-          </div>
-        </details>
+        <p class="equipment-note">Crans de 4,5 kg. L’appoint ajoute 2 kg à la colonne utilisée comme repère. Même avec les deux colonnes, ne note qu’une valeur.</p>
+        ${!matches ? `<p class="equipment-note">Choisis ton cran pour cet exercice. Les anciennes performances ne sont pas converties.</p>` : ""}
       ` : `
         ${equipment.profile === "barbell" ? `
           <div class="field-wrap">
@@ -8288,12 +8457,12 @@ function renderPlateView(settings) {
             <input id="free-bar-weight" class="input input--editor" type="number" inputmode="decimal" min="1" max="50" step="0.5" value="${equipment.barWeight}" />
           </div>
           ${renderFreeBarPlates(settings, equipment.barWeight)}
-        ` : `<p class="equipment-note">${equipment.profile === "dumbbell" ? "Charge par haltere. Les boutons + et - avancent de 1,5 kg, sans arrondir tes anciennes charges."
+        ` : `<p class="equipment-note">${equipment.profile === "dumbbell" ? "Charge par haltère : 4 kg, 5,5 kg, 7 kg, puis +1,5 kg. Hors cran, la cible prend le cran inférieur disponible. L’historique ne change pas."
           : "Garde ici les kilos indiques sur ton autre machine. Aucun calcul de disques n'est applique."}</p>`}
         <div class="equipment-load-entry">
           <div class="field-wrap">
             <label class="label" for="equipment-load">Charge ${equipment.profile === "dumbbell" ? "par haltere " : ""}(kg)</label>
-            <input id="equipment-load" class="input input--editor" type="number" inputmode="decimal" min="0" step="0.01" value="${isNumericLoad(settings.load) ? settings.load : ""}" />
+            <input id="equipment-load" class="input input--editor" type="number" inputmode="decimal" min="${equipment.profile === "dumbbell" ? DUMBBELL_MIN_KG : 0}" step="${equipment.profile === "dumbbell" ? DUMBBELL_STEP_KG : 0.01}" value="${isNumericLoad(settings.load) ? settings.load : ""}" />
           </div>
           <button class="button button--ghost button--compact" data-action="apply-equipment-load">Appliquer</button>
         </div>
@@ -8307,15 +8476,16 @@ function renderPlateView(settings) {
 function renderProgramEntryEditorOverlay() {
   if (!state.programEntryEditor) return "";
 
-  const { day, index, draft, presetGroup, showAdvanced } = state.programEntryEditor;
-  const title = index >= 0 ? "Modifier l'exercice" : "Ajouter un exercice";
-  const subtitle = index >= 0 ? `${day} - Exercice ${index + 1}` : `${day} - Nouveau slot`;
+  const { day, index, draft, presetGroup, showAdvanced, replaceStart } = state.programEntryEditor;
+  const replacing = replaceStart !== null && replaceStart !== undefined;
+  const title = replacing ? "Remplacer un exercice" : index >= 0 ? "Régler les séries" : "Ajouter un exercice";
+  const subtitle = index >= 0 ? `${day} - Exercice ${index + 1}` : replacing ? day + " · Même nombre de séries, mêmes répétitions et temps de repos" : day;
   const presetGroups = getProgramEntryPresetGroups(day, draft.exercise);
   const presetOptions = getProgramEntryPresets(presetGroup);
 
   return `
     <div class="sheet-overlay">
-      <article class="sheet-card">
+      <article class="sheet-card exercise-editor-sheet">
         <div class="sheet-card__head">
           <div>
             <div class="label">Edition rapide</div>
@@ -8327,12 +8497,13 @@ function renderProgramEntryEditorOverlay() {
           </button>
         </div>
 
+        <div class="sheet-card__body exercise-editor-scroll">
         ${
           index < 0
             ? `
                 <div class="program-preset-shell">
                   <div class="label">Ajout rapide</div>
-                  <div class="muted">Choisis un preset puis ajuste seulement ce qui t'interesse.</div>
+                  <div class="muted">Choisis dans la liste ou saisis le nom de ton exercice.</div>
                   <div class="program-preset-groups">
                     ${presetGroups
                       .map(
@@ -8373,10 +8544,10 @@ function renderProgramEntryEditorOverlay() {
         <div class="sheet-card__body">
           <div class="field-wrap">
             <label class="label" for="program-editor-exercise">Exercice</label>
-            <input id="program-editor-exercise" class="input input--editor" type="text" value="${draft.exercise}" />
+            <input id="program-editor-exercise" class="input input--editor" type="text" value="${draft.exercise}" ${index >= 0 ? "readonly" : ""} />
           </div>
 
-          <div class="grid-2">
+          ${replacing ? "" : `<div class="grid-2">
             <div class="field-wrap">
               <label class="label" for="program-editor-series">Serie</label>
               <input id="program-editor-series" class="input input--editor" type="text" value="${draft.series}" ${state.program[day]?.[index]?.fixedLoad ? "disabled" : ""} />
@@ -8398,6 +8569,7 @@ function renderProgramEntryEditorOverlay() {
             </div>
           </div>
 
+          `}
           <button class="button button--ghost button--compact program-editor-toggle" data-action="toggle-program-entry-advanced">
             ${showAdvanced ? "Masquer les details" : "Plus d'options"}
           </button>
@@ -8438,9 +8610,10 @@ function renderProgramEntryEditorOverlay() {
           }
         </div>
 
+        </div>
         <div class="sheet-card__actions">
           <button class="button button--ghost" data-action="close-program-entry-editor">Annuler</button>
-          <button class="button button--primary" data-action="save-program-entry">Enregistrer</button>
+          <button class="button button--primary" data-action="save-program-entry">${replacing ? "Remplacer l’exercice" : "Enregistrer"}</button>
         </div>
       </article>
     </div>
@@ -8675,7 +8848,8 @@ function setProgramSeriesGroupCount(day, blockStartIndex, groupStartIndex, value
 
 function removeProgramBlock(day, startIndex) {
   const block = getProgramExerciseBlock(day, startIndex);
-  if (!block) return;
+  if (!block || (state.day === day && hasWorkoutInProgress())) return;
+  if (!window.confirm("Retirer « " + block.exercise + " » de " + day + " ? Tes anciennes séries restent dans l’historique.")) return;
 
   const dayEntries = [...(state.program[day] || [])];
   dayEntries.splice(block.startIndex, block.count);
@@ -8767,16 +8941,16 @@ function renderProgramEditor() {
   const day = state.programEditorDay;
   const blocks = getProgramExerciseBlocks(day);
   const reorderMode = state.programEditorReorderMode;
-  const activeEditorSection = sanitizeProgramEditorSectionFilter(state.programEditorSectionFilter);
-  const showExerciseList = shouldRenderProgramEditorSection("exercises", activeEditorSection);
-  const showActions = shouldRenderProgramEditorSection("actions", activeEditorSection);
+  const editableDay = state.day !== day || !hasWorkoutInProgress();
+  const showExerciseList = editableDay;
+  const showActions = editableDay;
 
   return `
     <article class="surface surface-pad stack-md program-editor">
       <div class="dashboard-section-head">
         <div>
-          <div class="label">Modifier le programme</div>
-          <h3 class="section-title dashboard-section-head__title">Edition rapide</h3>
+          <div class="label">Modifier cette séance</div>
+          <h3 class="section-title dashboard-section-head__title">${day}</h3>
         </div>
         <button class="button button--ghost button--compact" data-action="toggle-program-reorder-mode">
           ${reorderMode ? "Finir" : "Reorganiser"}
@@ -8787,25 +8961,8 @@ function renderProgramEditor() {
         ${
           reorderMode
             ? "Monte ou descends chaque exercice avec toutes ses series."
-            : "Charge fixe : un poids et une fourchette pour toutes les series de travail. Echauffement separe."
+            : "Choisis une séance, puis ajoute ou remplace un exercice. Ces changements s’appliquent aux prochaines séances."
         }
-      </div>
-
-      <div class="history-filter-row history-filter-row--compact">
-        ${PROGRAM_EDITOR_SECTION_FILTERS
-          .map(
-            (section) => `
-              <button
-                class="history-filter-chip ${activeEditorSection === section.key ? "is-active" : ""}"
-                data-action="set-program-editor-section-filter"
-                data-program-editor-section="${section.key}"
-                aria-pressed="${activeEditorSection === section.key ? "true" : "false"}"
-              >
-                ${section.label}
-              </button>
-            `
-          )
-          .join("")}
       </div>
 
       <div class="program-day-tabs">
@@ -8821,6 +8978,12 @@ function renderProgramEditor() {
             `
           )
           .join("")}
+      </div>
+
+      <div class="program-actions">
+        ${editableDay
+          ? `<button class="button button--primary" data-action="add-program-entry" data-program-day="${day}">Ajouter un exercice</button>`
+          : '<p class="program-hint">Termine cette séance avant de modifier ses exercices.</p><button class="button button--primary" data-action="resume-workout">Reprendre la séance</button>'}
       </div>
 
       ${
@@ -8846,7 +9009,7 @@ function renderProgramEditor() {
                           data-program-block-start="${block.startIndex}"
                           aria-label="Supprimer ${block.exercise}"
                         >
-                          Suppr
+                          Retirer
                         </button>
                       </div>
 
@@ -8907,7 +9070,7 @@ function renderProgramEditor() {
                                   </div>
 
                                   <button class="button button--ghost button--compact" data-action="open-program-entry-editor" data-program-day="${day}" data-program-index="${group.startIndex}">
-                                    Details
+                                    Régler les séries
                                   </button>
                                 </div>
                               </div>
@@ -8917,6 +9080,9 @@ function renderProgramEditor() {
                       </div>
 
                       <div class="program-entry__quick-actions">
+                        <button class="button button--ghost button--compact" data-action="replace-program-block" data-program-day="${day}" data-program-block-start="${block.startIndex}">
+                          Remplacer l’exercice
+                        </button>
                         <button class="button button--ghost button--compact" data-action="bump-program-block-rest" data-program-day="${day}" data-program-block-start="${block.startIndex}" data-rest-delta="15">
                           +15s exo
                         </button>
@@ -8940,12 +9106,10 @@ function renderProgramEditor() {
         showActions
           ? `
             <div class="program-actions">
-              <button class="button button--primary" data-action="add-program-entry" data-program-day="${day}">
-                Ajouter via preset
-              </button>
-              <button class="button button--ghost" data-action="reset-program">
-                Revenir au programme de base
-              </button>
+              <details class="planner-options">
+                <summary>Plus d’options</summary>
+                <button class="button button--ghost" data-action="reset-program">Revenir au programme de base</button>
+              </details>
             </div>
           `
           : ""
@@ -8953,6 +9117,8 @@ function renderProgramEditor() {
     </article>
   `;
 }
+
+let plannerOptionsOpen = false;
 
 function renderProgramPlanner() {
   const selectedGoal = getProgramPlannerGoalMeta();
@@ -8974,12 +9140,29 @@ function renderProgramPlanner() {
     <article class="surface surface-pad stack-md program-planner">
       <div class="dashboard-section-head">
         <div>
-          <div class="label">Choix du programme</div>
-          <h3 class="section-title dashboard-section-head__title">Assistant programme</h3>
+          <h3 class="section-title dashboard-section-head__title">Choisir un programme</h3>
         </div>
         <div class="label">${getProgramDays().length} blocs actifs</div>
       </div>
 
+      <div class="program-hint"><strong>Programme actuel : ${getActiveProgramDisplay()}</strong><br>
+        Choisis ton rythme, puis ouvre un aperçu. Rien ne change avant ta confirmation.
+      </div>
+      <div class="label">Combien de séances par semaine ?</div>
+      <div class="planner-days-tabs">
+        ${availableDays
+          .map(
+            (days) => `
+              <button class="program-day-tab ${selectedDays === days ? "is-active" : ""}" data-action="set-program-planner-days" data-program-days="${days}">
+                ${days} jours
+              </button>
+            `
+          )
+          .join("")}
+      </div>
+
+      <details class="planner-options" ${(!isClassicProgramPlannerGoal(selectedGoal.id) || plannerOptionsOpen) ? "open" : ""}>
+        <summary>Options avancées : objectif et articulations</summary>
       <div class="planner-goal-grid">
         ${Object.values(PROGRAM_PLANNER_GOALS)
           .map(
@@ -8992,22 +9175,6 @@ function renderProgramPlanner() {
                 <span class="planner-goal-card__eyebrow">Objectif</span>
                 <span class="planner-goal-card__title">${goal.title}</span>
                 <span class="planner-goal-card__meta">${goal.description}</span>
-              </button>
-            `
-          )
-          .join("")}
-      </div>
-
-      <div class="program-hint">
-        ${plannerHint}
-      </div>
-
-      <div class="planner-days-tabs">
-        ${availableDays
-          .map(
-            (days) => `
-              <button class="program-day-tab ${selectedDays === days ? "is-active" : ""}" data-action="set-program-planner-days" data-program-days="${days}">
-                ${days} jours
               </button>
             `
           )
@@ -9037,6 +9204,8 @@ function renderProgramPlanner() {
           `
       }
 
+      </details>
+
       <div class="template-list">
         ${templates
           .map((template) => `
@@ -9058,7 +9227,7 @@ function renderProgramPlanner() {
                   <div class="template-card__meta">${template.why}</div>
                   ${template.note ? `<div class="template-card__note">${template.note}</div>` : ""}
                 </div>
-                <span class="pill ${template.split === "Recommande" ? "" : "pill--outline"}">${template.days.length}J</span>
+                <span class="pill ${template.split === "Recommande" ? "" : "pill--outline"}">${template.id === state.programTemplateId ? "Actuel" : template.split === "Recommande" ? "Recommandé" : template.days.length + " j"}</span>
               </div>
 
               <div class="template-card__days">
@@ -9066,7 +9235,7 @@ function renderProgramPlanner() {
               </div>
 
               <button class="button ${template.split === "Recommande" ? "button--primary" : "button--ghost"}" data-action="open-program-template-preview" data-template-id="${template.id}">
-                Voir les exos
+                Voir le programme
               </button>
             </article>
           `)
@@ -9851,7 +10020,7 @@ function renderSettingsDataSection() {
 
         <div class="backup-actions">
           <button class="button button--primary" data-action="export-backup">
-            Exporter maintenant
+            Exporter / enregistrer dans Fichiers
           </button>
           <button class="button button--ghost" data-action="import-backup">
             Importer un backup
@@ -9954,9 +10123,9 @@ function getPlanSections() {
     },
     {
       id: "planner",
-      label: "Assistant programme",
+      label: "Changer de programme",
       title: getActiveProgramDisplay(),
-      summary: "Choix du split selon tes jours",
+      summary: "Choisir un nouveau programme selon ton rythme",
       meta: `${getProgramDays().length} bloc(s) actifs`,
       stats: [`${state.programPlannerDays} jours`, state.programTemplateId ? "Template" : "Perso"],
       mark: "SPLIT",
@@ -9965,9 +10134,9 @@ function getPlanSections() {
     },
     {
       id: "editor",
-      label: "Edition rapide",
+      label: "Modifier une séance",
       title: state.programEditorDay,
-      summary: "Series, top set, back-off et repos",
+      summary: "Ajouter, remplacer ou réorganiser les exercices",
       meta: `${blocks.length} exercice(s) groupes`,
       stats: ["Series", "Repos"],
       mark: "EDIT",
@@ -10052,6 +10221,16 @@ function renderPlanDetail() {
   if (!section) {
     return renderPlanHub();
   }
+
+  if (["planner", "editor"].includes(section.id)) return `
+    <section class="stack-md settings-shell">
+      <div class="plan-path">
+        <button class="button button--ghost button--compact" data-screen="dashboard">‹ Accueil</button>
+        <button class="button button--ghost button--compact" data-action="close-plan-section">Tout le plan</button>
+      </div>
+      ${section.content}
+    </section>
+  `;
 
   return `
     <section class="stack-md settings-shell">
@@ -10259,6 +10438,8 @@ function renderBody() {
 }
 
 function bindEvents() {
+  const plannerOptions = document.querySelector(".program-planner .planner-options");
+  if (plannerOptions) plannerOptions.ontoggle = () => { plannerOptionsOpen = plannerOptions.open; };
   document.querySelectorAll("[data-screen]").forEach((button) => {
     button.onclick = () => {
       primeAudioEngine();
@@ -10301,6 +10482,13 @@ function bindEvents() {
         }
         saveState();
         renderApp();
+      }
+
+      if (action === "toggle-set-effort") {
+        state.rpe = state.rpe >= 9.5 ? 8 : 10;
+        button.setAttribute("aria-pressed", String(state.rpe >= 9.5));
+        saveState();
+        syncValidationButton();
       }
 
       if (action === "toggle-plates") {
@@ -10507,6 +10695,21 @@ function bindEvents() {
         closeSettingsSection();
       }
 
+      if (action === "choose-program" || action === "edit-workout-day") {
+        if (button.dataset.firstRun === "true") {
+          state.onboardingCompleted = true;
+          state.onboardingStep = 0;
+        }
+        if (action === "edit-workout-day") {
+          state.programEditorDay = button.dataset.programDay;
+          state.programEditorSectionFilter = "all";
+          state.programEditorReorderMode = false;
+        }
+        state.screen = "plan";
+        openPlanSection(action === "choose-program" ? "planner" : "editor");
+        window.scrollTo(0, 0);
+      }
+
       if (action === "open-plan-section") {
         openPlanSection(button.dataset.planSection || "");
       }
@@ -10521,6 +10724,12 @@ function bindEvents() {
 
       if (action === "extend-rest-30") {
         extendRest(30);
+      }
+
+      if (action === "replace-program-block") {
+        const day = button.dataset.programDay;
+        const start = Number(button.dataset.programBlockStart);
+        if (getProgramExerciseBlock(day, start)) openProgramEntryEditor(day, -1, start);
       }
 
       if (action === "add-program-entry") {
@@ -11021,7 +11230,6 @@ function tickTimer() {
     }
 
     state.timer.seconds = Math.ceil(remainingMs / 1000);
-    saveState();
     syncTimerButtonUI();
     return;
   }
@@ -11036,7 +11244,6 @@ function tickTimer() {
     return;
   }
 
-  saveState();
   syncTimerButtonUI();
 }
 
@@ -11087,7 +11294,8 @@ function renderPremiumDayList() {
           const theme = getDayTheme(day);
 
           return `
-            <button class="day-button" data-day="${day}" data-theme-day="${theme.accentDay}">
+            <div class="workout-day-choice">
+            <button class="day-button" data-day="${day}" data-theme-day="${theme.accentDay}" aria-label="Démarrer ${day}">
               <div>
                 <div class="day-button__eyebrow">${theme.badge}</div>
                 <div class="day-button__title">${day.toUpperCase()}</div>
@@ -11097,8 +11305,11 @@ function renderPremiumDayList() {
                   <span>${summary.setCount} series</span>
                 </div>
               </div>
-              <div class="day-button__arrow">></div>
+              <div class="day-button__arrow">Démarrer ›</div>
             </button>
+            <button class="button button--ghost button--compact" data-action="edit-workout-day"
+              data-program-day="${day}" aria-label="Modifier la séance ${day}">Modifier</button>
+            </div>
           `;
         })
         .join("")}
@@ -11421,6 +11632,12 @@ function renderPremiumDashboard() {
             <button class="button button--primary" ${heroActionAttrs}>
               ${heroActionLabel}
             </button>
+            <button class="button button--ghost" data-action="edit-workout-day" data-program-day="${heroDay}">
+              Modifier la séance
+            </button>
+            <button class="button button--ghost" data-action="choose-program">
+              Changer de programme
+            </button>
             <button class="button button--ghost" data-screen="history">
               Voir progression
             </button>
@@ -11450,12 +11667,54 @@ function renderFixedLoadProgress(active, settings) {
   const entry = { ...active, ...settings, day: state.day, key: getExerciseKey(),
     loadEquipment: getLoadEquipment(active), fixedProgression: getFixedProgressionSnapshot(active) };
   const result = getFixedProgressionResult(entry, state.pendingSession);
-  return `<p class="fixed-load-progress" role="status">Charge fixe : ${result.reached}/${result.total} series a ${active.maxReps} reps</p>`;
+  return `<p class="fixed-load-progress" role="status">Charge fixe : ${result.reached}/${result.total} séries validées</p>`;
+}
+
+const EXERCISE_ART = {
+  "ecarte poulie": ["push", 0, "pectoraux"],
+  "developpe couche": ["push", 1, "pectoraux"],
+  "incline halteres": ["incline", null, "haut des pectoraux"],
+  "elevations laterales": ["push", 2, "côté des épaules"],
+  "developpe epaules": ["push", 3, "épaules"],
+  "triceps poulie": ["pull", 0, "triceps"],
+  "pullover poulie": ["pull", 1, "grands dorsaux"],
+  "tirage vertical": ["pull", 2, "grands dorsaux"],
+  "rowing haltere": ["pull", 3, "grand dorsal et milieu du dos"],
+  "rowing poulie": ["mix", 0, "milieu du dos"],
+  "curl incline": ["mix", 1, "biceps"],
+  "curl poulie": ["mix", 2, "biceps"],
+  "leg curl": ["mix", 3, "arrière des cuisses"],
+  "squat halteres": ["legs", 0, "quadriceps"],
+  "fentes": ["legs", 1, "quadriceps et fessiers"],
+  "hip thrust": ["legs", 2, "fessiers"],
+  "mollets": ["legs", 3, "mollets"],
+  "tirage horizontal": ["mix", 0, "milieu du dos"],
+  "oiseau": ["upper", 1, "arrière des épaules"],
+  "curl bras": ["upper", 2, "biceps"],
+  "triceps bras": ["upper", 3, "triceps"],
+};
+
+function getExerciseArt(exercise) {
+  const name = String(exercise || "").trim().toLowerCase().normalize("NFD")
+    .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
+  return Object.hasOwn(EXERCISE_ART, name) ? EXERCISE_ART[name] : null;
+}
+
+function renderExerciseArt(art) {
+  if (!art) return "";
+  const [file, tile, muscles] = art;
+  const x = tile === null ? 50 : (tile % 2) * 100;
+  const y = tile === null ? 50 : Math.floor(tile / 2) * 100;
+  return `<span class="target-muscle-thumb" role="img" aria-label="Muscles principaux : ${muscles}"
+    style="background-image:url('./assets/exercise-${file}.png');background-position:${x}% ${y}%;background-size:${tile === null ? "cover" : "200% 200%"}"></span>`;
 }
 
 function renderWeightView(settings, active, last, isFocusMode = false) {
   const theme = getDayTheme(state.day);
   const equipment = getLoadEquipment(active);
+  const ft2Pin = isFt2Equipment(equipment)
+    ? getFt2Loads(equipment).find((option) => option.load === settings.load) : null;
+  const art = isFocusMode ? getExerciseArt(active.exercise) : null;
 
   return `
     <div class="weight-card ${isFocusMode ? "weight-card--focus" : ""}" data-accent-day="${theme.accentDay}">
@@ -11465,15 +11724,23 @@ function renderWeightView(settings, active, last, isFocusMode = false) {
           : ""
       }
       <div class="weight-card__head">
-        <div class="label">Poids cible</div>
-        <span class="weight-card__theme">${getEquipmentShortLabel(equipment)}</span>
+        <div class="label">${equipment.profile === "ft2-stack" ? (ft2Pin?.addOn ? "Colonne + appoint" : "Une colonne") : (ft2Pin ? formatFt2Pin(ft2Pin) : "Poids cible")}</div>
+        <span class="weight-card__theme">${isFocusMode && last
+          ? `Dernière : ${last.reps} × ${escapeFocusText(formatLoad(last.load, last.loadLabel))}`
+          : getEquipmentShortLabel(equipment)}</span>
       </div>
-      <div class="weight-card__value">
+      <div class="weight-card__value ${isFocusMode && isNumericLoad(settings.load) ? "weight-card__value--adjustable" : ""}${art ? " weight-card__value--with-art" : ""}">
         ${
           isNumericLoad(settings.load)
-            ? `${settings.load}<span class="weight-card__unit">kg</span>`
+            ? `<span class="weight-card__number">${settings.load}<span class="weight-card__unit">kg</span></span>`
             : `<span class="weight-card__free">${settings.loadLabel || "Charge libre"}</span>`
         }
+        ${isFocusMode && isNumericLoad(settings.load) ? `
+          <div class="focus-load-controls" role="group" aria-label="Ajuster la charge">
+            <button type="button" class="icon-button" data-action="decrease-load" aria-label="Baisser la charge" ${getSteppedLoad(settings.load, "down", active, equipment) === settings.load ? "disabled" : ""}>−</button>
+            <button type="button" class="icon-button" data-action="increase-load" aria-label="Augmenter la charge" ${getSteppedLoad(settings.load, "up", active, equipment) === settings.load ? "disabled" : ""}>+</button>
+          </div>` : ""}
+        ${renderExerciseArt(art)}
       </div>
       <div class="goal-line">
         <span class="goal-line__chip">Objectif ${active.targetLabel} reps</span>
@@ -11762,7 +12029,11 @@ function renderWorkout() {
             <div class="stack-md workout-entry-panel">
               <div class="workout-entry-row">
                 <div class="field-wrap workout-entry-field">
-                  <label class="label" for="reps-input">Reps</label>
+                  <div class="workout-entry-label">
+                    <label class="label" for="reps-input">Reps</label>
+                    <button class="effort-toggle" type="button" data-action="toggle-set-effort"
+                      aria-pressed="${state.rpe >= 9.5}" aria-label="Dernière répétition à la limite">À la limite</button>
+                  </div>
                   <input
                     id="reps-input"
                     class="input input--reps"
@@ -12919,6 +13190,11 @@ renderApp();
 registerServiceWorker();
 setInterval(tickTimer, 1000);
 window.addEventListener("focus", tickTimer);
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key === STORAGE_KEY || event.key === STORAGE_BACKUP_KEY) {
+    checkStorageBaseline();
+  }
+});
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     tickTimer();
