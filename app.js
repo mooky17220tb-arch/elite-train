@@ -432,6 +432,8 @@ let pwaUpdateReady = false;
 let pwaUpdateDismissed = false;
 let pwaReloadOnControllerChange = false;
 let workoutFeedback = null;
+let backupPreview = null;
+let backupReadId = 0;
 let workoutFeedbackTimeoutId = null;
 
 function createProgramCopy() {
@@ -4179,8 +4181,9 @@ function hasCurrentWorkoutFeedback() {
 }
 
 function syncWorkoutFeedbackUI() {
-  const visible = hasCurrentWorkoutFeedback();
-  if (!visible) clearWorkoutFeedback();
+  const fresh = hasCurrentWorkoutFeedback();
+  if (!fresh) clearWorkoutFeedback();
+  const visible = state.screen === "workout" && Boolean(getLastPendingEntry());
   const identity = document.querySelector(".app-header__identity");
   const branding = document.querySelector(".app-header__branding");
   const feedback = document.getElementById("workout-feedback");
@@ -4189,9 +4192,10 @@ function syncWorkoutFeedbackUI() {
   identity.classList.toggle("has-feedback", visible);
   branding.setAttribute("aria-hidden", String(visible));
   feedback.hidden = !visible;
-  feedback.classList.toggle("is-warning", visible && !workoutFeedback.saved);
-  feedback.querySelector("[role='status']").textContent = visible
-    ? (workoutFeedback.saved ? "Serie validee" : "Non sauvegardee") : "";
+  feedback.classList.toggle("is-warning", fresh && !workoutFeedback.saved);
+  feedback.querySelector("[role='status']").textContent = fresh
+    ? (workoutFeedback.saved ? "Série validée" : "Non sauvegardée") : "";
+  feedback.querySelector(".workout-feedback__hint").hidden = !visible || fresh;
 }
 
 function showWorkoutFeedback(saved) {
@@ -4202,10 +4206,7 @@ function showWorkoutFeedback(saved) {
 }
 
 function undoValidatedSet() {
-  if (!hasCurrentWorkoutFeedback()) {
-    syncWorkoutFeedbackUI();
-    return;
-  }
+  if (state.screen !== "workout" || !getLastPendingEntry()) return;
   reopenLastPendingSet(true);
   scrollWorkoutViewToTop();
 }
@@ -4629,7 +4630,7 @@ function getBackupExportSnapshot() {
       tone: "warn",
       label: "Export recommande",
       shortLabel: "A faire",
-      lastExportLabel: "Jamais exporte",
+      lastExportLabel: "Aucune copie exportée",
       countLabel: `${exportCount} export`,
       note: "L'autosauvegarde locale aide deja, mais un export JSON dans Fichiers ou iCloud reste la vraie securite si le navigateur se vide.",
       stale: true,
@@ -5975,7 +5976,7 @@ function handleValidation() {
   if (getLoadEquipment(active).profile === "ft2-stack" && !isNumericLoad(getCurrentSettings().load)) {
     state.showPlates = true;
     renderApp();
-    document.getElementById("ft2-load")?.focus({ preventScroll: true });
+    document.getElementById("ft2-load")?.focus();
     return;
   }
   if (!state.workoutStartedAt) {
@@ -6248,46 +6249,99 @@ async function exportBackup() {
 
 async function importBackupFromFile(file) {
   if (!file) return;
-
+  const readId = ++backupReadId;
   try {
     const raw = await file.text();
+    if (readId !== backupReadId || state.screen !== "settings") return;
     const parsed = JSON.parse(raw);
     const isEnvelope = parsed !== null && typeof parsed === "object" &&
       Object.prototype.hasOwnProperty.call(parsed, "data");
     if (isEnvelope && ((parsed.source !== undefined && parsed.source !== "elite-train-iphone") ||
       (parsed.version !== undefined && (!Number.isInteger(parsed.version) || parsed.version < 1 ||
-        parsed.version > STORAGE_SCHEMA_VERSION)))) {
-      throw new Error("Sauvegarde incompatible");
-    }
+        parsed.version > STORAGE_SCHEMA_VERSION)))) throw new Error("Sauvegarde incompatible");
     const nextState = isEnvelope ? parsed.data : parsed;
     validatePersistedState(nextState);
+    const date = [isEnvelope ? parsed.exportedAt : null, nextState.lastExportedAt, nextState.savedAt]
+      .find((value) => typeof value === "string" && Number.isFinite(Date.parse(value)));
     const importedState = {
       ...nextState,
-      lastExportedAt:
-        typeof nextState?.lastExportedAt === "string" && nextState.lastExportedAt
-          ? nextState.lastExportedAt
-          : typeof parsed?.exportedAt === "string"
-            ? parsed.exportedAt
-            : "",
-      backupExportCount: sanitizePositiveInteger(nextState?.backupExportCount, 1, 0),
+      lastExportedAt: [nextState.lastExportedAt, isEnvelope ? parsed.exportedAt : null]
+        .find((value) => typeof value === "string" && Number.isFinite(Date.parse(value))) || "",
+      backupExportCount: sanitizePositiveInteger(nextState.backupExportCount, 1, 0),
     };
-
-    if (!window.confirm("Importer ce backup et remplacer les donnees actuelles ?")) {
-      return;
-    }
-
-    if (!checkStorageBaseline()) {
-      window.alert("Une autre fenêtre a sauvegardé. Exporte tes saisies ici et actualise avant d’importer.");
-      return;
-    }
-    hydrateState(importedState);
-    clearScheduledRestSound();
-    const saved = saveState();
+    backupPreview = { data: importedState, date, name: file.name };
     renderApp();
-    window.alert(saved ? "Backup importe avec succes." :
-      "Import charge en memoire, mais la sauvegarde locale a echoue. Ne ferme pas l'app et conserve ton fichier de backup.");
   } catch (error) {
-    window.alert("Impossible d'importer ce backup.");
+    if (readId === backupReadId && state.screen === "settings") {
+      window.alert("Ce fichier n’est pas une sauvegarde Elite Train compatible. Rien n’a été modifié.");
+    }
+  }
+}
+
+function getBackupSessionCount(entries = []) {
+  return new Set(entries.map((entry) => `${entry.day}|${getDayKey(entry.date)}`)).size;
+}
+
+function renderBackupPreview() {
+  if (!backupPreview || state.screen !== "settings") return "";
+  const { data, date, name } = backupPreview;
+  const count = data.history?.length || 0;
+  const current = state.history.length;
+  const bodyCount = data.bodyMetrics?.length || 0;
+  const cardioCount = data.cardioSessions?.length || 0;
+  const pending = data.pendingSession?.length || 0;
+  return `
+    <dialog id="backup-preview-dialog" class="sheet-card backup-preview" aria-labelledby="backup-preview-title"
+      aria-describedby="backup-preview-warning">
+      <div class="sheet-card__head">
+        <div><div class="label">Sauvegarde</div><h3 class="section-title" id="backup-preview-title">Aperçu de la restauration</h3></div>
+      </div>
+      <div class="sheet-card__body stack-sm">
+        <p class="backup-preview__filename">${escapeFocusText(name || "Fichier de sauvegarde")}</p>
+        <dl class="backup-preview__facts">
+          <div><dt>Date de la sauvegarde</dt><dd>${date ? escapeFocusText(formatDateTimeShort(date)) : "Date inconnue"}</dd></div>
+          <div><dt>Séances dans le fichier</dt><dd>${getBackupSessionCount(data.history)} · ${count} série${count !== 1 ? "s" : ""}</dd></div>
+          <div><dt>Séries sur cet appareil</dt><dd>${current}</dd></div>
+          <div><dt>Cardio et mesures</dt><dd>${cardioCount} cardio · ${bodyCount} mesures</dd></div>
+          ${pending ? `<div><dt>Séance en cours dans le fichier</dt><dd>${pending} séries</dd></div>` : ""}
+        </dl>
+        <p class="program-hint" id="backup-preview-warning">Restaurer remplace le programme, l’historique et les réglages de cet appareil. Rien n’est fusionné ni modifié avant ta confirmation. Annule et exporte une copie si tu veux garder les données actuelles.</p>
+      </div>
+      <div class="sheet-card__actions backup-preview__actions">
+        <button class="button button--ghost" data-action="close-backup-preview" autofocus>Annuler</button>
+        <button class="button button--primary" data-action="restore-backup">Restaurer cette sauvegarde</button>
+      </div>
+    </dialog>`;
+}
+
+function closeBackupPreview() {
+  backupPreview = null;
+  document.getElementById("backup-preview-dialog")?.close();
+  renderApp();
+  document.querySelector('[data-action="import-backup"]')?.focus({ preventScroll: true });
+}
+
+function restoreBackupPreview() {
+  if (!backupPreview || state.screen !== "settings") return;
+  if (!checkStorageBaseline()) {
+    closeBackupPreview();
+    window.alert("Une autre fenêtre a sauvegardé. Exporte tes saisies ici et actualise avant de restaurer.");
+    return;
+  }
+  const importedState = backupPreview.data;
+  const previous = { ...state, storageMeta: { ...state.storageMeta } };
+  backupPreview = null;
+  try {
+    hydrateState(importedState);
+    if (!saveState()) throw new Error("Écriture locale impossible");
+    clearWorkoutFeedback();
+    clearScheduledRestSound();
+    renderApp({resetScroll: true});
+    window.alert("Sauvegarde restaurée sur cet appareil.");
+  } catch (error) {
+    Object.assign(state, previous);
+    renderApp();
+    window.alert("La restauration a échoué. Les données affichées avant l’import sont conservées.");
   }
 }
 
@@ -10028,15 +10082,14 @@ function renderSettingsDataSection() {
       <article class="surface surface-pad stack-md settings-group">
         <div class="dashboard-section-head">
           <div>
-            <div class="label">Sauvegarde recommandee</div>
-            <h3 class="section-title dashboard-section-head__title">${exportMeta.label}</h3>
+            <div class="label">Tes données</div>
+            <h3 class="section-title dashboard-section-head__title">Copie de secours</h3>
           </div>
-          <div class="label">JSON</div>
         </div>
 
         <div class="metric-grid">
           <div class="metric">
-            <div class="label">Dernier export</div>
+            <div class="label">Dernière copie exportée</div>
             <div class="metric__value metric__value--text">${exportMeta.lastExportLabel}</div>
           </div>
           <div class="metric">
@@ -10045,14 +10098,14 @@ function renderSettingsDataSection() {
           </div>
         </div>
 
-        <div class="install-hint">${exportMeta.note}</div>
+        <div class="install-hint">Tes données sont enregistrées sur cet appareil, pas synchronisées. Pour les retrouver sur un autre téléphone, enregistre une copie dans Fichiers (par exemple iCloud Drive), puis restaure-la sur le nouveau téléphone.</div>
 
         <div class="backup-actions">
           <button class="button button--primary" data-action="export-backup">
-            Exporter / enregistrer dans Fichiers
+            Exporter une copie
           </button>
           <button class="button button--ghost" data-action="import-backup">
-            Importer un backup
+            Choisir un fichier à restaurer
           </button>
         </div>
         <input id="backup-input" class="backup-input" type="file" accept="application/json,.json" />
@@ -10110,9 +10163,9 @@ function getSettingsSections() {
     },
     {
       id: "data",
-      label: "Donnees",
+      label: "Sauvegarde et restauration",
       title: exportMeta.label,
-      summary: "Sauvegarde, import et reinitialisation",
+      summary: "Exporter une copie ou restaurer depuis Fichiers",
       meta: state.storageMeta.saveError || exportMeta.note,
       stats: [backupLabel, exportMeta.shortLabel],
       mark: "DATA",
@@ -10609,6 +10662,16 @@ function bindEvents() {
       if (action === "import-backup") {
         document.getElementById("backup-input")?.click();
       }
+
+      if (action === "open-backup-settings") {
+        state.screen = "settings";
+        state.settingsSection = "data";
+        saveState();
+        renderApp();
+      }
+
+      if (action === "close-backup-preview") closeBackupPreview();
+      if (action === "restore-backup") restoreBackupPreview();
 
       if (action === "cycle-prev-week") {
         changeCycleWeek(-1);
@@ -11689,6 +11752,12 @@ function renderPremiumDashboard() {
       </div>
 
       ${renderPremiumDayList()}
+
+      <article class="surface surface-pad dashboard-backup">
+        <div><strong>Sauvegarde et restauration</strong>
+          <div class="muted">Dernière copie exportée : ${getBackupExportSnapshot().lastExportLabel}</div></div>
+        <button class="button button--ghost button--compact" data-action="open-backup-settings">Gérer mes sauvegardes</button>
+      </article>
     </section>
   `;
 }
@@ -11848,6 +11917,55 @@ function getWorkoutFinishTone(summary) {
   return summary.counts.reduce > summary.counts.hold ? "reduce" : "hold";
 }
 
+function renderFinishAdvice() {
+  const groups = new Map();
+  const fixed = new Set();
+  for (const entry of state.pendingSession) {
+    const name = entry.exercise;
+    if (entry.fixedLoad) {
+      const key = entry.fixedProgression?.groupKey || name;
+      if (fixed.has(key)) continue;
+      fixed.add(key);
+    }
+    const advice = getLoadAdvice(entry);
+    const target = formatNextAdviceLoad(advice) || "Même charge";
+    const choices = groups.get(name) || new Map();
+    const key = JSON.stringify([advice.type, target, advice.reason]);
+    if (!choices.has(key)) choices.set(key, { ...advice, target, series: [] });
+    if (!entry.fixedLoad && entry.series) choices.get(key).series.push(entry.series);
+    groups.set(name, choices);
+  }
+
+  const renderGroup = (entries) => entries.map(([name, choices]) => `
+    <li class="finish-advice__exercise">
+      <strong>${escapeFocusText(name)}</strong>
+      ${choices.map((choice) => `
+        <div class="finish-advice__shift finish-advice__shift--${choice.type}">
+          <span>${choice.type === "progress" ? "Monter" : choice.type === "reduce" ? "Baisser" : "Garder"} : <b>${choice.target}</b></span>
+          ${choice.series.length ? `<small>${escapeFocusText(choice.series.join(" · "))}</small>` : ""}
+          <small>${escapeFocusText(choice.reason)}</small>
+        </div>`).join("")}
+    </li>`).join("");
+
+  const changes = [];
+  const stable = [];
+  for (const [name, choices] of groups) {
+    const list = [...choices.values()];
+    (list.some((item) => item.type !== "hold") ? changes : stable).push([name, list]);
+  }
+
+  return `
+    <section class="finish-advice" aria-labelledby="finish-advice-title">
+      <h3 class="section-title" id="finish-advice-title">Charges pour la prochaine séance</h3>
+      ${changes.length ? `<ul class="finish-advice__list">${renderGroup(changes)}</ul>`
+        : '<p class="muted">Garde les mêmes charges la prochaine fois.</p>'}
+      ${stable.length ? `<details class="finish-advice__stable">
+        <summary>Charges à garder (${stable.length} exercice${stable.length > 1 ? "s" : ""})</summary>
+        <ul class="finish-advice__list">${renderGroup(stable)}</ul>
+      </details>` : ""}
+    </section>`;
+}
+
 function renderWorkoutCompletionScreen() {
   const summary = getWorkoutCompletionSummary();
   const lastEntry = getLastPendingEntry();
@@ -11916,11 +12034,10 @@ function renderWorkoutCompletionScreen() {
           </article>
         </div>
 
-        <div class="session-finish__verdicts">
-          <span class="verdict-chip verdict-chip--progress">Monter ${summary.counts.progress}</span>
-          <span class="verdict-chip verdict-chip--hold">Garder ${summary.counts.hold}</span>
-          <span class="verdict-chip verdict-chip--reduce">Baisser ${summary.counts.reduce}</span>
-        </div>
+        <button class="button button--primary session-finish__save" data-action="finalize-workout">
+          Enregistrer la séance
+        </button>
+        ${renderFinishAdvice()}
 
         ${
           lastEntry
@@ -11944,9 +12061,6 @@ function renderWorkoutCompletionScreen() {
         ${renderWorkoutReviewPanel()}
 
         <div class="stack-sm session-finish__actions">
-          <button class="button button--primary" data-action="finalize-workout">
-            Enregistrer la seance
-          </button>
           <button class="button button--ghost" data-action="restart-workout">
             Annuler et recommencer
           </button>
@@ -13153,8 +13267,9 @@ function renderApp({ resetScroll = false } = {}) {
             </div>
             <div id="workout-feedback" class="workout-feedback" hidden>
               <span role="status" aria-live="polite" aria-atomic="true"></span>
+              <span class="workout-feedback__hint" hidden>Dernière série</span>
               <button class="workout-feedback__undo" data-action="undo-validated-set"
-                aria-label="Annuler la serie validee">Annuler</button>
+                aria-label="Annuler la dernière série">Annuler</button>
             </div>
           </div>
 
@@ -13208,10 +13323,19 @@ function renderApp({ resetScroll = false } = {}) {
       ${renderProgramTemplatePreviewOverlay()}
       ${renderHistoryEditorOverlay()}
       ${renderProgramEntryEditorOverlay()}
+      ${renderBackupPreview()}
     </div>
   `;
 
   bindEvents();
+  const previewDialog = document.getElementById("backup-preview-dialog");
+  if (previewDialog) {
+    previewDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeBackupPreview();
+    });
+    previewDialog.showModal();
+  }
   syncWorkoutFeedbackUI();
   dismissBootSplash();
   if (resetScroll || pageChanged) resetPageScroll();
