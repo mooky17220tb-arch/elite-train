@@ -6288,11 +6288,11 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   border-color: rgba(var(--home-card-tint), .26);
 }
 .dashboard-hero--quiet[data-accent-day="Push"],
-.workout-day-choice .day-button[data-theme-day="Push"] { --home-card-tint: 218, 147, 122; }
+.workout-day-choice .day-button[data-theme-day="Push"] { --home-card-tint: 218, 147, 122; --home-muscle-hue: -126deg; }
 .dashboard-hero--quiet[data-accent-day="Pull"],
-.workout-day-choice .day-button[data-theme-day="Pull"] { --home-card-tint: 106, 170, 212; }
+.workout-day-choice .day-button[data-theme-day="Pull"] { --home-card-tint: 106, 170, 212; --home-muscle-hue: 75deg; }
 .dashboard-hero--quiet[data-accent-day="Legs"],
-.workout-day-choice .day-button[data-theme-day="Legs"] { --home-card-tint: 208, 175, 107; }
+.workout-day-choice .day-button[data-theme-day="Legs"] { --home-card-tint: 208, 175, 107; --home-muscle-hue: -95deg; }
 .dashboard-hero--quiet[data-accent-day="Upper"],
 .workout-day-choice .day-button[data-theme-day="Upper"] { --home-card-tint: 116, 196, 159; }
 
@@ -6330,9 +6330,9 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 .home-muscle-art .target-muscle-thumb {
   width: clamp(44px, 15.5vw, 82px);
   margin-left: 0;
-  filter: brightness(1.17);
+  filter: hue-rotate(var(--home-muscle-hue, 0deg)) brightness(1.24);
   border-radius: 12px;
-  border-color: rgba(var(--home-card-tint), .28);
+  border-color: #3a4541;
 }
 .dashboard-hero__intro .home-muscle-art .target-muscle-thumb { width: clamp(43px, 14vw, 76px); }
 .workout-day-choice .day-button { align-items: center; justify-content: flex-start; gap: 10px; }
