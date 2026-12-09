@@ -11410,36 +11410,24 @@ function getDashboardSessionMuscles(day) {
   return muscles;
 }
 
-const DASHBOARD_MUSCLE_SHAPES = {
-  front: {
-    chest: "M20 21 Q15 19 10 23 L9 28 Q13 33 20 29 Z M22 21 Q27 19 32 23 L33 28 Q29 33 22 29 Z",
-    shoulders: "M10 19 Q5 20 5 27 L9 28 13 22 Z M32 19 Q37 20 37 27 L33 28 29 22 Z",
-    biceps: "M5 29 L9 30 7 39 3 39 Z M37 29 L33 30 35 39 39 39 Z",
-    core: "M15 32 Q21 34 27 32 L27 43 21 47 15 43 Z",
-    quads: "M13 50 L20 53 18 67 14 69 11 63 Z M29 50 L22 53 24 67 28 69 31 63 Z",
-  },
-  back: {
-    back: "M10 23 Q15 20 20 22 L20 43 13 36 Z M32 23 Q27 20 22 22 L22 43 29 36 Z",
-    rearDelts: "M10 19 Q5 20 5 27 L9 28 13 22 Z M32 19 Q37 20 37 27 L33 28 29 22 Z",
-    triceps: "M5 29 L9 30 7 39 3 39 Z M37 29 L33 30 35 39 39 39 Z",
-    glutes: "M13 44 Q18 43 20 47 L20 53 Q15 56 12 51 Z M29 44 Q24 43 22 47 L22 53 Q27 56 30 51 Z",
-    hamstrings: "M12 54 Q15 57 20 55 L18 67 14 69 11 63 Z M30 54 Q27 57 22 55 L24 67 28 69 31 63 Z",
-    calves: "M13 71 L18 71 17 81 13 84 11 77 Z M29 71 L24 71 25 81 29 84 31 77 Z",
-  },
+// Pick a couple of representative images from the same artwork used in Focus.
+const HOME_MUSCLE_ART = {
+  chest: "Incline halteres",
+  back: "Rowing haltere",
+  shoulders: "Elevations laterales",
+  rearDelts: "Oiseau",
+  biceps: "Curl incline",
+  triceps: "Triceps poulie",
+  quads: "Squat halteres",
+  hamstrings: "Leg curl",
+  glutes: "Hip thrust",
+  calves: "Mollets",
 };
 
-function renderDashboardMuscleMap(muscles) {
-  const outline = "M18 14 L18 17 10 19 Q6 20 5 25 L2 39 1 50 Q2 54 4 51 L7 42 10 32 13 41 12 47 10 57 11 66 12 71 10 79 11 87 8 91 Q8 93 13 93 L17 90 18 80 19 70 21 56 23 70 24 80 25 90 29 93 Q34 93 34 91 L31 87 32 79 30 71 31 66 32 57 30 47 29 41 32 32 35 42 38 51 Q40 54 41 50 L40 39 37 25 Q36 20 32 19 L24 17 24 14 Z";
-  const views = Object.values(DASHBOARD_MUSCLE_SHAPES).map((parts) => {
-    const active = Object.entries(parts).filter(([id]) => muscles.has(id));
-    if (!active.length) return "";
-    return `<svg viewBox="0 0 42 95" focusable="false">
-      <ellipse class="session-muscle-base" cx="21" cy="8" rx="5.6" ry="6.8"/>
-      <path class="session-muscle-base" d="${outline}"/>
-      ${active.map(([id,path]) => `<path class="session-muscle-highlight" data-muscle="${id}" d="${path}"/>`).join("")}
-    </svg>`;
-  }).join("");
-  return views ? `<span class="session-muscle-map" aria-hidden="true">${views}</span>` : "";
+function renderDashboardMuscleArt(muscles) {
+  const tiles = [...muscles].map((id) => getExerciseArt(HOME_MUSCLE_ART[id])).filter(Boolean).slice(0, 2);
+  if (!tiles.length) return "";
+  return `<span class="home-muscle-art" aria-hidden="true">${tiles.map(renderExerciseArt).join("")}</span>`;
 }
 
 function renderDashboardMuscleLabels(muscles, theme) {
@@ -11466,7 +11454,7 @@ function renderPremiumDayList() {
                 <span id="home-muscles-${getProgramDays().indexOf(day)}">${renderDashboardMuscleLabels(muscles, theme)}</span>
                 <div class="day-button__details">${summary.exerciseCount} exercices · ${summary.setCount} séries</div>
               </div>
-              ${renderDashboardMuscleMap(muscles)}
+              ${renderDashboardMuscleArt(muscles)}
               <div class="day-button__arrow" aria-hidden="true">Démarrer ›</div>
             </button>
             <button class="button button--ghost button--compact" data-action="edit-workout-day"
@@ -11771,7 +11759,7 @@ function renderPremiumDashboard() {
               ${renderDashboardMuscleLabels(heroMuscles, heroTheme)}
               <p class="dashboard-hero__text">${heroCopy}</p>
             </div>
-            ${renderDashboardMuscleMap(heroMuscles)}
+            ${renderDashboardMuscleArt(heroMuscles)}
           </div>
 
           <button class="button button--primary dashboard-hero__start" ${heroActionAttrs}>

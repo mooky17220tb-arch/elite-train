@@ -6325,10 +6325,16 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   background: rgba(var(--home-card-tint), .10);
   color: #e4eee8; font-size: 11px; line-height: 1.2; font-weight: 720;
 }
-.session-muscle-map { display: inline-flex; gap: 4px; flex: 0 0 auto; align-items: center; }
-.session-muscle-map svg { width: clamp(24px, 8vw, 37px); height: auto; overflow: visible; }
-.session-muscle-base { fill: #202b28; stroke: #53645d; stroke-width: 1; }
-.session-muscle-highlight { fill: rgb(var(--home-card-tint)); }
+/* Reprend les mêmes crops anatomiques que Focus, uniquement sur l'accueil. */
+.home-muscle-art { display: inline-flex; gap: 5px; flex: 0 0 auto; align-items: center; }
+.home-muscle-art .target-muscle-thumb {
+  width: clamp(44px, 15.5vw, 82px);
+  margin-left: 0;
+  filter: brightness(1.17);
+  border-radius: 12px;
+  border-color: rgba(var(--home-card-tint), .28);
+}
+.dashboard-hero__intro .home-muscle-art .target-muscle-thumb { width: clamp(43px, 14vw, 76px); }
 .workout-day-choice .day-button { align-items: center; justify-content: flex-start; gap: 10px; }
 .workout-day-choice .day-button > div:first-child { flex: 1 1 auto; min-width: 0; }
 .workout-day-choice .day-button__title { overflow-wrap: anywhere; }
