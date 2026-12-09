@@ -3843,17 +3843,30 @@ function getLastPerformance() {
 }
 
 function getLoadAdvice(entry, records = state.pendingSession) {
+  const profile = entry.loadEquipment?.profile || (entry.kind === "dumbbell" ? "dumbbell" : "generic");
   if (entry.fixedLoad) {
     const result = getFixedProgressionResult(entry, records);
     const action = result.type === "progress" ? "Augmenter" : "Garder";
-    return { type: result.type, action, nextLoad: result.load, label: `Prochaine seance : ${action}`, fatigue: "" };
+    const reason = result.type === "progress" ? "Toutes les séries ont atteint la cible sans être à la limite."
+      : entry.rpe >= 9.5 ? "Série à la limite : garde la charge."
+      : result.total && result.reached === result.total ? "Aucun cran supérieur disponible."
+      : result.total ? "Monte seulement quand toutes les séries atteignent la cible sans être à la limite."
+      : "Garde la même charge pour cette série.";
+    return { type: result.type, action, nextLoad: result.load, profile, reason, label: `Prochaine séance : ${action}`, fatigue: "" };
   }
   const advice = getRecordedSetAdvice(entry);
   const next = getNextLoadSettingsFromEntry(entry);
-  if ((!isNumericLoad(entry.load) || next.load === entry.load) && advice.type !== "hold") {
-    return { ...advice, type: "hold", action: "Garder", nextLoad: next.load, label: "Prochaine seance : Garder" };
+  if (isActivationEntry(entry)) {
+    return { ...advice, type: "hold", action: "Garder", nextLoad: next.load, profile,
+      reason: "Série d’activation : garde la charge.", label: "Prochaine séance : Garder" };
   }
-  return { ...advice, nextLoad: next.load };
+  if ((!isNumericLoad(entry.load) || next.load === entry.load) && advice.type !== "hold") {
+    return { ...advice, type: "hold", action: "Garder", nextLoad: next.load, profile,
+      reason: isNumericLoad(entry.load) ? "Pas d’autre cran disponible dans ce sens." : "Pas de charge chiffrée pour cet exercice.",
+      label: "Prochaine séance : Garder" };
+  }
+  return { ...advice, nextLoad: next.load, profile, reason: advice.reason || (advice.type === "progress"
+    ? "Haut de la fourchette atteint sans être à la limite." : "Vise le haut de la fourchette avant de monter.") };
 }
 
 function getCurrentAdvice() {
@@ -4038,6 +4051,21 @@ function renderNextExercisePreview() {
   `;
 }
 
+function formatNextAdviceLoad(advice, compact = false) {
+  if (!isNumericLoad(advice?.nextLoad)) return "";
+  const kg = `${formatCompactNumber(advice.nextLoad).replace(".", ",")} kg`;
+  if (advice.profile === "ft2-stack") return `${kg}${compact ? "/col." : " par colonne"}`;
+  if (advice.profile === "dumbbell") return `${kg}${compact ? "/halt." : " par haltère"}`;
+  return kg;
+}
+
+function renderNextLoadAdvice(entry) {
+  const advice = getLoadAdvice(entry);
+  const target = formatNextAdviceLoad(advice) || "Même charge";
+  return `<span class="last-set-card__recommendation">Prochaine fois : ${target}</span>
+    <span>${escapeFocusText(advice.reason)}</span>`;
+}
+
 function getValidationButtonState(advice = getCurrentAdvice()) {
   if (!advice) {
     return {
@@ -4049,15 +4077,15 @@ function getValidationButtonState(advice = getCurrentAdvice()) {
   }
 
   const verdict = getAdviceShortLabel(advice.type);
-  if (advice.type !== "hold" && isNumericLoad(advice.nextLoad)) {
-    verdict.label = `${formatCompactNumber(advice.nextLoad)} kg`;
-  }
+  const target = formatNextAdviceLoad(advice);
+  verdict.label = formatNextAdviceLoad(advice, true) || "Même charge";
 
   return {
     tone: advice.type,
     badge: verdict,
     cta: "Valider",
-    aria: `Valider - prochaine ${verdict.label.toLowerCase()}`,
+    aria: `Valider la série. Prochaine fois : ${target || "même charge"}. ${advice.reason}`,
+    detail: `Prochaine fois : ${target || "même charge"}. ${advice.reason}`,
   };
 }
 
@@ -4070,9 +4098,9 @@ function renderValidationButtonContent(advice = getCurrentAdvice()) {
 
   return `
     <span class="validation-button__row">
-      <span class="validation-button__badge validation-button__badge--${buttonState.tone}">
+      <span class="validation-button__badge validation-button__badge--${buttonState.tone}" title="${escapeFocusText(buttonState.detail)}">
         <span class="validation-button__badge-icon">${buttonState.badge.icon}</span>
-        <span class="validation-button__badge-text">${buttonState.badge.label}</span>
+        <span class="validation-button__badge-text">Proch. : ${buttonState.badge.label}</span>
       </span>
       <span class="validation-button__cta">${buttonState.cta}</span>
     </span>
@@ -4252,6 +4280,7 @@ function renderLastSetActions() {
         <span class="label">Derniere serie</span>
         <strong>${lastEntry.exercise}</strong>
         <span>${lastEntry.reps} reps - ${formatLoad(lastEntry.load, lastEntry.loadLabel)}</span>
+        ${renderNextLoadAdvice(lastEntry)}
       </div>
       <div class="last-set-card__actions">
         <button class="button button--ghost button--compact" data-action="edit-last-set">Corriger</button>
@@ -4465,7 +4494,7 @@ function renderProgramTemplatePreviewOverlay() {
             ${template.note ? `<div class="template-preview__note">${template.note}</div>` : ""}
           </div>
 
-          <p class="program-hint">${alreadyActive ? "C’est déjà ton programme actif." : "Ce choix remplace les séances prévues. Ton historique reste intact."}</p>
+          <p class="program-hint">${alreadyActive ? "C’est déjà ton programme actif." : "Si tu confirmes, ce programme remplace tes séances prévues. Tes anciennes séances restent dans l’historique."}</p>
           ${!alreadyActive && workoutInProgress ? '<p class="template-preview__warning">Termine ta séance en cours avant de changer de programme.</p>' : ""}
 
           ${
@@ -8949,8 +8978,8 @@ function renderProgramEditor() {
     <article class="surface surface-pad stack-md program-editor">
       <div class="dashboard-section-head">
         <div>
-          <div class="label">Modifier cette séance</div>
-          <h3 class="section-title dashboard-section-head__title">${day}</h3>
+          <div class="label">Tes exercices</div>
+          <h3 class="section-title dashboard-section-head__title">Modifier la séance ${escapeFocusText(day)}</h3>
         </div>
         <button class="button button--ghost button--compact" data-action="toggle-program-reorder-mode">
           ${reorderMode ? "Finir" : "Reorganiser"}
@@ -8961,7 +8990,7 @@ function renderProgramEditor() {
         ${
           reorderMode
             ? "Monte ou descends chaque exercice avec toutes ses series."
-            : "Choisis une séance, puis ajoute ou remplace un exercice. Ces changements s’appliquent aux prochaines séances."
+            : "Tu modifies uniquement les exercices de cette séance, pas ton programme entier. Tes séances passées restent dans l’historique."
         }
       </div>
 
@@ -9146,7 +9175,7 @@ function renderProgramPlanner() {
       </div>
 
       <div class="program-hint"><strong>Programme actuel : ${getActiveProgramDisplay()}</strong><br>
-        Choisis ton rythme, puis ouvre un aperçu. Rien ne change avant ta confirmation.
+        Changer de programme remplace ton planning de séances, pas ton historique. Choisis ton rythme, puis ouvre un aperçu.
       </div>
       <div class="label">Combien de séances par semaine ?</div>
       <div class="planner-days-tabs">
@@ -11584,14 +11613,16 @@ function renderPremiumDashboard() {
   const heroDay = resume?.day || state.day;
   const heroSummary = getDaySummary(heroDay);
   const heroTheme = getDayTheme(heroDay);
-  const heroActionLabel = resume?.mode === "active" ? `Continuer ${heroDay}` : `Lancer ${heroDay}`;
+  const heroActionLabel = resume?.mode === "active"
+    ? (state.workoutFinished ? "Reprendre pour enregistrer" : "Reprendre ma séance")
+    : "Démarrer ma prochaine séance";
   const heroActionAttrs = resume?.mode === "active"
     ? `data-action="resume-workout"`
     : `data-day="${heroDay}"`;
-  const heroBadge = resume?.mode === "active" ? "Session active" : "Prochaine seance";
+  const heroBadge = resume?.mode === "active" ? "Séance en cours" : "Prochaine séance";
   const heroCopy = resume?.mode === "active"
-    ? `Tu peux reprendre exactement la ou tu t'es arrete sur ${heroDay.toUpperCase()}.`
-    : `${heroDay.toUpperCase()} t'attend avec ${heroSummary.exerciseCount} exercices et ${heroSummary.setCount} series bien posees.`;
+    ? (state.workoutFinished ? "Tes séries sont prêtes à être enregistrées." : "Reprends là où tu t’es arrêté.")
+    : `${heroSummary.exerciseCount} exercices · ${heroSummary.setCount} séries`;
   const activeProgramDisplay = getActiveProgramDisplay();
 
   return `
@@ -11612,6 +11643,10 @@ function renderPremiumDashboard() {
             <p class="dashboard-hero__text">${heroCopy}</p>
           </div>
 
+          <button class="button button--primary dashboard-hero__start" ${heroActionAttrs}>
+            ${heroActionLabel}
+          </button>
+
           <div class="dashboard-hero__stats">
             <div class="dashboard-hero__stat">
               <span class="dashboard-hero__stat-value">${weeklySessions}</span>
@@ -11628,17 +11663,14 @@ function renderPremiumDashboard() {
           </div>
 
           <div class="dashboard-hero__actions">
-            <button class="button button--primary" ${heroActionAttrs}>
-              ${heroActionLabel}
-            </button>
             <button class="button button--ghost" data-action="edit-workout-day" data-program-day="${heroDay}">
-              Modifier la séance
+              Modifier la séance ${escapeFocusText(heroDay)}
             </button>
             <button class="button button--ghost" data-action="choose-program">
               Changer de programme
             </button>
-            <button class="button button--ghost" data-screen="history">
-              Voir progression
+            <button class="button button--ghost dashboard-hero__history" data-screen="history">
+              Voir ma progression
             </button>
           </div>
         </div>
@@ -11898,6 +11930,7 @@ function renderWorkoutCompletionScreen() {
                     <span class="label">Derniere serie</span>
                     <strong>${lastEntry.exercise}</strong>
                     <span>${lastEntry.reps} reps - ${formatLoad(lastEntry.load, lastEntry.loadLabel)}</span>
+        ${renderNextLoadAdvice(lastEntry)}
                   </div>
                   <div class="last-set-card__actions">
                     <button class="button button--ghost button--compact" data-action="edit-last-set">Corriger</button>

@@ -6198,3 +6198,18 @@ body::before {
 .onboarding-card__actions:has([data-first-run]) { display:grid; grid-template-columns:1fr; gap:8px; }
 .plan-path + .program-editor { min-width:0; }
 .program-editor .program-entry, .program-editor .program-series-group { min-width:0; }
+
+.dashboard-hero__start {
+  width: 100%;
+  min-height: 48px;
+}
+.dashboard-hero__history { grid-column: 1 / -1; }
+.last-set-card__copy .last-set-card__recommendation { color: #b6f3d9; font-weight: 750; }
+.validation-button--inline .validation-button__badge { letter-spacing: 0.02em; }
+.validation-button--inline .validation-button__row { width: 100%; }
+.validation-button--inline .validation-button__badge {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+.validation-button--inline .validation-button__badge-icon { flex: 0 0 14px; }

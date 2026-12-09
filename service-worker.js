@@ -1,5 +1,5 @@
 const CACHE_PREFIX = `elite-train-iphone:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v121`;
+const CACHE_NAME = `${CACHE_PREFIX}v122`;
 const APP_ASSETS = [
   "./", "./index.html", "./index.html?v=121",
   "./styles.css?v=121", "./app.js?v=121",
