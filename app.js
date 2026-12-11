@@ -3851,10 +3851,30 @@ function getCurrentSettings() {
 }
 
 function getLastPerformance() {
-  const key = getExerciseKey();
-  const oneColumn = getLoadEquipment().profile === "ft2-stack";
-  return state.history.find((item) => item.key === key
-    && (!oneColumn || item.loadEquipment?.profile === "ft2-stack")) || null;
+  const active = getActiveExercise();
+  if (!active) return null;
+  const slot = getExerciseKey();
+  const name = (entry) => String(entry.exercise || "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+  const activeName = name(active);
+  const profile = getLoadEquipment(active).profile;
+  let latest = null;
+  let latestTime = -Infinity;
+  for (const item of state.history) {
+    if (item.kind !== active.kind || name(item) !== activeName
+      || isActivationEntry(item) !== isActivationEntry(active)) continue;
+    // Without a saved equipment profile, never infer an old FT2 weight convention.
+    const legacyProfile = item.kind === "barbell" && !/smith|barre guidee/.test(activeName) ? "barbell"
+      : item.kind === "dumbbell" ? "dumbbell" : item.key === slot && profile === "generic" ? "generic" : null;
+    if ((item.loadEquipment?.profile ?? legacyProfile) !== profile) continue;
+    const time = Date.parse(item.date);
+    if (!Number.isFinite(time)) continue;
+    if (time > latestTime || (time === latestTime && item.key === slot && latest?.key !== slot)) {
+      latest = item;
+      latestTime = time;
+    }
+  }
+  return latest;
 }
 
 function getLoadAdvice(entry, records = state.pendingSession) {
@@ -13241,7 +13261,20 @@ function renderHistory() {
     return renderHistoryDetail();
   }
 
-  return renderHistoryOverview();
+  const backup = getBackupExportSnapshot();
+  return `
+    <div class="stack-md">
+      <article class="surface surface-pad stack-sm" aria-label="Copie de sauvegarde">
+        <div class="label">Copie de sauvegarde</div>
+        <div class="muted">Dernier export : ${escapeFocusText(backup.lastExportLabel)}</div>
+        <button type="button" class="button button--ghost button--compact" data-action="export-backup">
+          Sauvegarder dans Fichiers
+        </button>
+        <div class="muted">Sur iPhone, choisis « Enregistrer dans Fichiers » dans le menu de partage.</div>
+      </article>
+      ${renderHistoryOverview()}
+    </div>
+  `;
 }
 
 let lastRenderedPage = "";
