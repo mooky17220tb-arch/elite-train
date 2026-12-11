@@ -358,7 +358,6 @@ const state = {
   rpe: 8,
   repsInput: "",
   showPlates: false,
-  focusWorkoutMode: false,
   workoutFinished: false,
   pendingAdvance: null,
   timerEndsAt: 0,
@@ -4291,12 +4290,6 @@ function renderLastSetActions() {
   `;
 }
 
-function toggleFocusWorkoutMode() {
-  state.focusWorkoutMode = !state.focusWorkoutMode;
-  saveState();
-  renderApp();
-}
-
 function ensureSelectedChartKeyIsValid() {
   if (state.selectedChartKey && state.history.some((item) => item.key === state.selectedChartKey)) {
     return;
@@ -5579,7 +5572,6 @@ function buildPersistedState() {
     rpe: state.rpe,
     repsInput: state.repsInput,
     showPlates: state.showPlates,
-    focusWorkoutMode: state.focusWorkoutMode,
     workoutFinished: state.workoutFinished,
     pendingAdvance: state.pendingAdvance,
     timerEndsAt: state.timerEndsAt,
@@ -5699,7 +5691,6 @@ function applyPersistedState(parsed) {
   state.repsInput = restoredReps === null ? "" : String(restoredReps);
   state.showPlates = Boolean(parsed.showPlates);
   state.loadEquipment = sanitizeLoadEquipmentMap(parsed.loadEquipment);
-  state.focusWorkoutMode = Boolean(parsed.focusWorkoutMode);
   state.workoutFinished = Boolean(parsed.workoutFinished);
   state.pendingAdvance = sanitizePendingAdvance(parsed.pendingAdvance);
   state.timerEndsAt = sanitizeTimestamp(parsed.timerEndsAt);
@@ -6130,7 +6121,6 @@ function clearAllData() {
   state.timerEndsAt = 0;
   state.restSoundEnabled = true;
   state.restVibrationEnabled = true;
-  state.focusWorkoutMode = false;
   state.historyEditor = null;
   state.programEntryEditor = null;
   state.storageMeta = {
@@ -10580,9 +10570,6 @@ function bindEvents() {
         scrollWorkoutViewToTop();
       }
 
-      if (action === "toggle-focus-workout") {
-        toggleFocusWorkoutMode();
-      }
 
       if (action === "increase-load") {
         updateCurrentLoad("up");
@@ -11858,15 +11845,15 @@ function renderExerciseArt(art) {
     style="background-image:url('./assets/exercise-${file}.png');background-position:${x}% ${y}%;background-size:${tile === null ? "cover" : "200% 200%"}"></span>`;
 }
 
-function renderWeightView(settings, active, last, isFocusMode = false) {
+function renderWeightView(settings, active, last) {
   const theme = getDayTheme(state.day);
   const equipment = getLoadEquipment(active);
   const ft2Pin = isFt2Equipment(equipment)
     ? getFt2Loads(equipment).find((option) => option.load === settings.load) : null;
-  const art = isFocusMode ? getExerciseArt(active.exercise) : null;
+  const art = getExerciseArt(active.exercise);
 
   return `
-    <div class="weight-card ${isFocusMode ? "weight-card--focus" : ""}" data-accent-day="${theme.accentDay}">
+    <div class="weight-card weight-card--focus" data-accent-day="${theme.accentDay}">
       ${
         settings.deload
           ? `<div class="deload-chip"><span class="pill pill--amber">Deload suggere</span></div>`
@@ -11874,17 +11861,17 @@ function renderWeightView(settings, active, last, isFocusMode = false) {
       }
       <div class="weight-card__head">
         <div class="label">${equipment.profile === "ft2-stack" ? (ft2Pin?.addOn ? "Colonne + appoint" : "Une colonne") : (ft2Pin ? formatFt2Pin(ft2Pin) : "Poids cible")}</div>
-        <span class="weight-card__theme">${isFocusMode && last
+        <span class="weight-card__theme">${last
           ? `Dernière : ${last.reps} × ${escapeFocusText(formatLoad(last.load, last.loadLabel))}`
           : getEquipmentShortLabel(equipment)}</span>
       </div>
-      <div class="weight-card__value ${isFocusMode && isNumericLoad(settings.load) ? "weight-card__value--adjustable" : ""}${art ? " weight-card__value--with-art" : ""}">
+      <div class="weight-card__value ${isNumericLoad(settings.load) ? "weight-card__value--adjustable" : ""}${art ? " weight-card__value--with-art" : ""}">
         ${
           isNumericLoad(settings.load)
             ? `<span class="weight-card__number">${settings.load}<span class="weight-card__unit">kg</span></span>`
             : `<span class="weight-card__free">${settings.loadLabel || "Charge libre"}</span>`
         }
-        ${isFocusMode && isNumericLoad(settings.load) ? `
+        ${isNumericLoad(settings.load) ? `
           <div class="focus-load-controls" role="group" aria-label="Ajuster la charge">
             <button type="button" class="icon-button" data-action="decrease-load" aria-label="Baisser la charge" ${getSteppedLoad(settings.load, "down", active, equipment) === settings.load ? "disabled" : ""}>−</button>
             <button type="button" class="icon-button" data-action="increase-load" aria-label="Augmenter la charge" ${getSteppedLoad(settings.load, "up", active, equipment) === settings.load ? "disabled" : ""}>+</button>
@@ -11896,22 +11883,6 @@ function renderWeightView(settings, active, last, isFocusMode = false) {
         <span class="goal-line__chip">Repos ${active.rest}s</span>
       </div>
       ${renderFixedLoadProgress(active, settings)}
-      ${
-        isNumericLoad(settings.load) && !isFocusMode
-          ? `
-              <div class="load-actions">
-                <button class="icon-button" data-action="decrease-load" aria-label="Baisser la charge" ${getSteppedLoad(settings.load, "down", active, equipment) === settings.load ? "disabled" : ""}>-</button>
-                <button class="button button--ghost load-reset" data-action="reset-load">Reset cible</button>
-                <button class="icon-button" data-action="increase-load" aria-label="Augmenter la charge" ${getSteppedLoad(settings.load, "up", active, equipment) === settings.load ? "disabled" : ""}>+</button>
-              </div>
-            `
-          : ""
-      }
-      ${
-        last && !isFocusMode
-          ? `<div class="last-performance">Precedent : <strong>${last.reps} reps a ${formatLoad(last.load, last.loadLabel)}</strong></div>`
-          : ""
-      }
     </div>
   `;
 }
@@ -12124,7 +12095,6 @@ function renderWorkout() {
   const settings = getCurrentSettings();
   const last = getLastPerformance();
   const advice = getCurrentAdvice();
-  const isFocusMode = state.focusWorkoutMode;
   const theme = getDayTheme(state.day);
   const position = getWorkoutPosition();
   const lastSetMarkup = renderLastSetActions();
@@ -12156,7 +12126,7 @@ function renderWorkout() {
   }
 
   return `
-    <section class="surface surface-pad-lg stack-md workout-shell ${isFocusMode ? "workout-shell--focus" : ""}" data-accent-day="${theme.accentDay}">
+    <section class="surface surface-pad-lg stack-md workout-shell workout-shell--focus" data-accent-day="${theme.accentDay}">
       <div class="row row-start workout-shell__header">
         <div class="workout-shell__hero-copy">
           <div class="workout-shell__eyebrow-row">
@@ -12165,21 +12135,9 @@ function renderWorkout() {
           </div>
           <h2 class="hero-title">${active.exercise}</h2>
           <div class="workout-shell__subtitle">${theme.subtitle}</div>
-          ${
-            isFocusMode
-              ? `<span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span>`
-              : `<div class="workout-shell__cue-row"><span>${theme.cue}</span><span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span></div>`
-          }
+          <span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span>
         </div>
         <div class="workout-shell__tools">
-          <button
-            class="icon-button workout-tool-button ${state.focusWorkoutMode ? "is-active" : ""}"
-            data-action="toggle-focus-workout"
-            aria-label="${state.focusWorkoutMode ? "Quitter le mode focus" : "Activer le mode focus"}"
-            aria-pressed="${state.focusWorkoutMode}"
-          >
-            Focus
-          </button>
           <button
             class="icon-button workout-tool-button ${state.showPlates ? "is-active" : ""}"
             data-action="toggle-plates"
@@ -12219,7 +12177,7 @@ function renderWorkout() {
       ${
         showMainWorkoutSection
           ? `
-            ${state.showPlates ? renderPlateView(settings) : renderWeightView(settings, active, last, isFocusMode)}
+            ${state.showPlates ? renderPlateView(settings) : renderWeightView(settings, active, last)}
 
             <div class="stack-md workout-entry-panel">
               <div class="workout-entry-row">
@@ -13280,7 +13238,7 @@ function getNavigationPage() {
       return JSON.stringify(["history", state.historyDetailKey,
         state.historyDetailKey ? "" : state.historySectionFilter]);
     case "workout":
-      return JSON.stringify(["workout", state.day, state.focusWorkoutMode]);
+      return JSON.stringify(["workout", state.day]);
     default:
       return state.screen;
   }
