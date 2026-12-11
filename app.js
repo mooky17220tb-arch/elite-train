@@ -1475,10 +1475,23 @@ function getSettingsForEntry(entry, day = state.day) {
   };
   const equipment = getLoadEquipment(entry, day);
   if (equipment.profile === "ft2-stack") {
-    return equipment.ft2ColumnConfirmed && getFt2ColumnLoads().some((option) => option.load === settings.load)
-      ? settings : { load: null, loadLabel: "Choisir la colonne", deload: false };
+    const loads = getFt2ColumnLoads();
+    const isColumnLoad = (load) => loads.some((option) => option.load === load);
+    if (equipment.ft2ColumnConfirmed && isColumnLoad(settings.load)) return settings;
+    // Do not infer a column weight from an old combined or cable-resistance value.
+    const keys = new Set((entry.fixedLoad ? getFixedExerciseEntries(entry, day) : [entry])
+      .map((item) => getProgramEntryKey(item, day)));
+    const lastColumn = state.history.find((item) => keys.has(item.key)
+      && item.loadEquipment?.profile === "ft2-stack" && isColumnLoad(item.load));
+    const load = lastColumn?.load ?? loads[0].load;
+    return { load, loadLabel: `${load} kg`, deload: false };
   }
-  if (equipment.profile !== "dumbbell" || !isNumericLoad(settings.load)) return settings;
+  if (!isNumericLoad(settings.load)) {
+    const load = equipment.profile === "dumbbell" ? DUMBBELL_MIN_KG
+      : equipment.profile === "barbell" ? equipment.barWeight : null;
+    return load === null ? settings : { load, loadLabel: `${load} kg`, deload: false };
+  }
+  if (equipment.profile !== "dumbbell") return settings;
   // Offer a real, conservative working weight without rewriting training history.
   const load = roundDumbbellLoadDown(settings.load);
   return { ...settings, load, loadLabel: `${load} kg` };
@@ -3550,6 +3563,7 @@ function applyEquipmentLoad(value) {
   }
   const load = equipment.profile === "dumbbell" ? roundDumbbellLoadDown(requested) : requested;
   setExerciseLoad(active, { ...getCurrentSettings(), load, loadLabel: `${load} kg` });
+  state.showPlates = false;
   saveState();
   renderApp();
 }
@@ -5689,7 +5703,7 @@ function applyPersistedState(parsed) {
   state.rpe = sanitizeDecimalNumber(parsed.rpe, 8, 6, 10);
   const restoredReps = parseRepsInput(parsed.repsInput ?? "");
   state.repsInput = restoredReps === null ? "" : String(restoredReps);
-  state.showPlates = Boolean(parsed.showPlates);
+  state.showPlates = false;
   state.loadEquipment = sanitizeLoadEquipmentMap(parsed.loadEquipment);
   state.workoutFinished = Boolean(parsed.workoutFinished);
   state.pendingAdvance = sanitizePendingAdvance(parsed.pendingAdvance);
@@ -5964,12 +5978,13 @@ function handleValidation() {
   const active = getActiveExercise();
   const reps = parseRepsInput();
   if (!active || state.workoutFinished || reps === null) return;
-  if (getLoadEquipment(active).profile === "ft2-stack" && !isNumericLoad(getCurrentSettings().load)) {
-    state.showPlates = true;
-    renderApp();
-    document.getElementById("ft2-load")?.focus();
-    return;
+  const settings = getCurrentSettings();
+  const equipment = getLoadEquipment(active);
+  if (equipment.profile === "ft2-stack" && !equipment.ft2ColumnConfirmed) {
+    setExerciseLoad(active, settings);
+    state.loadEquipment[getLoadEquipmentKey(active)] = sanitizeLoadEquipment({ ...equipment, ft2ColumnConfirmed: true });
   }
+  state.showPlates = false;
   if (!state.workoutStartedAt) {
     state.workoutStartedAt = new Date().toISOString();
   }
@@ -7007,7 +7022,11 @@ function updateCurrentLoad(direction) {
   const current = getCurrentSettings();
   if (!active || !key || !isNumericLoad(current.load)) return;
 
-  const nextLoad = getSteppedLoad(current.load, direction, active);
+  const equipment = getLoadEquipment(active);
+  const nextLoad = getSteppedLoad(current.load, direction, active, equipment);
+  if (equipment.profile === "ft2-stack" && !equipment.ft2ColumnConfirmed) {
+    state.loadEquipment[getLoadEquipmentKey(active)] = sanitizeLoadEquipment({ ...equipment, ft2ColumnConfirmed: true });
+  }
 
   setExerciseLoad(active, {
     ...current,
