@@ -29,7 +29,7 @@
     } catch {}
     return defaults();
   };
-  let view="",goalDraft="",profileDraft={},targetDraft=null,mealDraft=null,day="",draw=()=>{},error="";
+  let chartMetric="",view="",goalDraft="",profileDraft={},targetDraft=null,mealDraft=null,day="",draw=()=>{},error="";
   const page = () => view || (read().goals ? "today" : "goal");
   const write = (current,next) => {
     try {
@@ -84,11 +84,23 @@
     const caption = missing ? "incomplet" : diff>0 ? (i?"g restants":"kcal restantes") : diff<0 ? (i===1?"g au-dessus · atteint":unit+" au-dessus") : "objectif atteint";
     return `<div style="--ring:${colors[i]}"><div class="nt-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="nt-track" cx="50" cy="50" r="44"></circle>${pct>0?`<circle class="nt-arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${pct*100} 100"></circle>`:""}</svg><div><strong>${missing?"—":fmt(Math.abs(diff))}</strong><small>${caption}</small></div></div>${i?`<div class="nt-ring-label">${labels[i]}</div>`:""}<div class="nt-caption nt-progress-summary">${missing?"≥ ":""}${fmt(used)} / ${fmt(target)} ${unit}</div></div>`;
   }
+  const measures = [["weight","Poids","kg",35,300],["waist","Tour de taille","cm",20,300],["arms","Tour de bras","cm",10,100],["thighs","Tour de cuisse","cm",20,120]];
+  function measurements(s){
+    const map=new Map();
+    for(const entry of s.weigh) if(Number.isFinite(entry.weight)) map.set(entry.day,{day:entry.day,weight:entry.weight});
+    const rows=[...(window.EliteBodyMeasurements?.list()||[])].reverse();
+    for(const row of rows){
+      const combined=map.get(row.day)||{day:row.day};
+      for(const [key] of measures) if(Number.isFinite(row[key])) combined[key]=row[key];
+      map.set(row.day,combined);
+    }
+    return [...map.values()].sort((a,b)=>b.day.localeCompare(a.day));
+  }
   function dashboard(s){
     const today=dateKey(), selected=day||today;
     const meals=s.meals.filter(m=>m.day===selected);
     const total=totals(meals.flatMap(m=>m.entries));
-    const last=s.weigh.map(x=>x.day).sort().at(-1);
+    const last=measurements(s).find(x=>Number.isFinite(x.weight))?.day;
     const due=s.frequency && (!last || days(today,last)>=s.frequency);
     return `<div class="nt-stack"><div class="nt-between"><div><h2>Nutrition</h2></div>${button("Mes objectifs","editTargets")}</div>
       <div class="nt-between">${button("‹","day","",shift(selected,-1))}<strong>${selected===today?"Aujourd’hui":dateLabel(selected)}</strong>${selected<today?button("›","day","",shift(selected,1)):'<span class="nt-date-spacer" aria-hidden="true"></span>'}</div>
@@ -96,7 +108,7 @@
       <div class="nt-card nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
       <div class="nt-between"><h3>Mes repas</h3></div>${meals.length?meals.map(m=>{const t=totals(m.entries);return `<button type="button" class="nt-card nt-meal" data-nt="editMeal" data-value="${esc(m.id)}"><span aria-hidden="true">${mealIcons[m.kind]||"🍽️"}</span><span><strong>${esc(m.name)}</strong><small>${t.missing[0]?"≥ ":""}${fmt(t.values[0])} kcal · ${t.missing[1]?"≥ ":""}${fmt(t.values[1])} g de protéines</small></span><span aria-hidden="true">›</span></button>`}).join(""):`<div class="nt-card nt-sub">Aucun repas noté pour cette journée.</div>`}
       <div class="nt-footer">${button("＋ Ajouter un repas","newMeal","nt-main")}${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
-      <div class="nt-card nt-stack"><div class="nt-between"><h3>Suivi du poids</h3>${button("Voir le bilan","review")}</div><p class="nt-sub">${due?"C’est le moment de noter ton poids.":last?"Dernière pesée : "+dateLabel(last)+".":"Tu peux noter ton poids si tu le souhaites."}</p>${button("Noter mon poids","weigh")}</div>${foot}</div>`;
+      <div class="nt-card nt-stack"><div class="nt-between"><h3>Poids et mensurations</h3>${button("Voir le bilan","review")}</div><p class="nt-sub">${due?"C’est le moment de noter ton poids.":last?"Dernière pesée : "+dateLabel(last)+".":"Tu peux noter ton poids si tu le souhaites."}</p>${button("Noter une mesure","weigh")}</div>${foot}</div>`;
   }
   function mealEditor(){
     return heading(mealDraft.id?"Modifier le repas":"Ajouter un repas","Choisis l’aliment cru ou cuit selon la façon dont tu l’as pesé.")+
@@ -122,17 +134,38 @@
     }).slice(0,15);
     return heading("Reprendre un repas","Tu pourras ajuster les quantités avant d’enregistrer.")+`<div class="nt-stack">${recent.map(m=>button(m.name+" · "+dateLabel(m.day),"copyMeal","nt-result",m.id)).join("")}${button("Retour","home","nt-quiet")}</div>`;
   }
+  function measurementsChart(rows){
+    const choices=measures.map(([key,label,unit]) => ({
+      key,label,unit,points:rows.filter(r=>Number.isFinite(r[key])).reverse().slice(-16),
+    }));
+    const firstReady=choices.find(x=>x.points.length>=4);
+    if(!firstReady)return rows.length?`<div class="nt-card nt-sub">Les courbes s’affichent à partir de quatre relevés à des dates différentes pour une même mesure.</div>`:"";
+    const metric=choices.find(x=>x.key===chartMetric)||firstReady;
+    const tabs=`<div class="nt-plot-tabs">${choices.map(x=>`<button class="nt-btn" type="button" data-nt="measureChart" data-value="${x.key}" aria-pressed="${x.key===metric.key}">${x.label}</button>`).join("")}</div>`;
+    if(metric.points.length<4) return `<div class="nt-card nt-stack"><h3>Évolution</h3>${tabs}<p class="nt-sub">${metric.points.length} / 4 relevés pour afficher cette courbe.</p></div>`;
+    const points=metric.points, first=points[0],last=points.at(-1), key=metric.key;
+    const values=points.map(p=>p[key]), min=Math.min(...values),max=Math.max(...values);
+    const spread=Math.max(max-min,1), middle=(max+min)/2, low=middle-spread*.62, high=middle+spread*.62;
+    const coord=p=>[12+days(p.day,first.day)/days(last.day,first.day)*296,105-(p[key]-low)/(high-low)*90];
+    const net=Math.round((last[key]-first[key])*10)/10;
+    return `<div class="nt-card nt-stack"><h3>Évolution</h3>${tabs}
+       <div class="nt-between"><strong>${fmt(last[key])} ${metric.unit}</strong><span class="nt-sub">${net>0?"+":""}${fmt(net)} ${metric.unit} sur la période</span></div>
+       <svg class="nt-plot" viewBox="0 0 320 120" role="img" aria-label="${metric.label} : ${fmt(first[key])} à ${fmt(last[key])} ${metric.unit} du ${dateLabel(first.day)} au ${dateLabel(last.day)}"><path class="nt-plot__grid" d="M12 15H308 M12 60H308 M12 105H308"></path><polyline points="${points.map(coord).map(pair=>pair.join(",")).join(" ")}"></polyline>${points.map(p=>{const [x,y]=coord(p);return `<circle cx="${x}" cy="${y}" r="3.1"><title>${dateLabel(p.day)} : ${fmt(p[key])} ${metric.unit}</title></circle>`;}).join("")}</svg>
+       <div class="nt-between nt-sub"><span>${dateLabel(first.day)}</span><span>${dateLabel(last.day)}</span></div></div>`;
+  }
   function weighScreen(s){
-    const today=dateKey();
-    return heading("Noter mon poids","Une pesée ne change jamais tes objectifs.")+
-      form("nt-weigh",`<div class="nt-card nt-stack"><label>Date<input type="date" name="day" required value="${today}" max="${today}"></label>${input("Poids (kg)","weight",s.weigh.find(x=>x.day===today)?.weight,35,300)}</div>
-       <button class="nt-btn nt-main">Enregistrer la pesée</button>${button("Retour","home","nt-quiet")}`)+
-       (s.weigh.length?`<div class="nt-card nt-stack"><h3>Dernières pesées</h3>${[...s.weigh].sort((a,b)=>b.day.localeCompare(a.day)).slice(0,8).map(x=>`<div class="nt-between"><span>${dateLabel(x.day)}</span><strong>${fmt(x.weight)} kg</strong></div>`).join("")}</div>`:"");
+    const today=dateKey(), rows=measurements(s);
+    const fields = measures.map(([key,label,unit,min,max]) =>
+      `<label>${label} (${unit})<input type="number" inputmode="decimal" name="${key}" min="${min}" max="${max}" step="0.1" value="${esc(rows.find(x=>x.day===today)?.[key])}"></label>`).join("");
+    return heading("Poids et mensurations","Renseigne seulement ce que tu as mesuré.")+
+      form("nt-weigh",`<div class="nt-card nt-stack"><label>Date<input type="date" name="day" required value="${today}" max="${today}"></label><div class="nt-grid">${fields}</div></div>
+       <button class="nt-btn nt-main">Enregistrer la mesure</button>${button("Retour","home","nt-quiet")}`)+
+       measurementsChart(rows)+(rows.length?`<div class="nt-card nt-stack"><h3>Dernières mesures</h3>${rows.slice(0,8).map(x=>`<div><strong>${dateLabel(x.day)}</strong><p class="nt-sub">${measures.filter(([key])=>Number.isFinite(x[key])).map(([key,label,unit])=>`${label} : ${fmt(x[key])} ${unit}`).join(" · ")}</p></div>`).join("")}</div>`:"");
   }
   function review(s,today=dateKey()){
     const age=s.reviewFrom?days(today,s.reviewFrom):0;
     if(age<28)return {message:`Premier bilan dans ${28-age} j. Une pesée par semaine donne un repère plus fiable qu’un seul chiffre.`};
-    const ws=s.weigh.filter(r=>days(today,r.day)>=0 && days(today,r.day)<=27).sort((a,b)=>a.day.localeCompare(b.day));
+    const ws=measurements(s).filter(r=>Number.isFinite(r.weight) && days(today,r.day)>=0 && days(today,r.day)<=27).sort((a,b)=>a.day.localeCompare(b.day));
     if(ws.length<4||days(ws.at(-1).day,ws[0].day)<18)return {message:"Pas assez de recul sur les pesées pour proposer un ajustement."};
     const first=ws.filter(w=>days(today,w.day)>=14),second=ws.filter(w=>days(today,w.day)<14);
     if(first.length<2||second.length<2)return {message:"Il faut des pesées réparties sur les quatre dernières semaines."};
@@ -162,7 +195,7 @@
       goal:()=>goalScreen(),profile:()=>profileScreen(),manual:()=>targetScreen(),proposal:()=>targetScreen(),editTargets:()=>targetScreen(),
       today:()=>dashboard(s),meal:()=>mealEditor(),custom:()=>customFood(),reuse:()=>recent(s),weigh:()=>weighScreen(s),review:()=>reviewScreen(s)
     }[current]||(()=>dashboard(s)))();
-    return `<section class="nt" aria-label="Nutrition">${content}</section>`;
+    return `<section class="nt nt-stack" aria-label="Nutrition">${content}</section>`;
   }
   function capture(formEl){
     if(!formEl||!mealDraft)return;
@@ -204,6 +237,7 @@
       if(a==="deleteMeal"){
         if(window.confirm("Supprimer ce repas ?")&&write(s,{...s,meals:s.meals.filter(m=>m.id!==mealDraft.id)}))go("today");return;
       }
+      if(a==="measureChart"){chartMetric=v;go("weigh");return;}
       if(a==="reuse"||a==="weigh"||a==="review"){go(a);return;}
       if(a==="applyReview"){
         const x=review(s);if(!x.delta)return;
@@ -212,6 +246,10 @@
       }
     };
     root.oninput=e=>{
+      if(e.target.form?.id==="nt-weigh" && e.target.name==="day"){
+        const row=measurements(read()).find(x=>x.day===e.target.value);
+        for(const [key] of measures) e.target.form.elements.namedItem(key).value=row?.[key]??"";
+      }
       if(e.target.id==="nt-food-search")searchInto(e.target.value,root.querySelector("#nt-results"));
       if(e.target.name?.startsWith("grams")){capture(e.target.form);root.querySelector("#nt-total").textContent=mealTotal();}
       if(e.target.form?.id==="nt-profile") profileDraft={...Object.fromEntries(new FormData(e.target.form))};
@@ -242,8 +280,13 @@
         if(write(s,{...s,meals:ms}))go("today");return;
       }
       if(e.target.id==="nt-weigh"){
-        const row={day:f.get("day"),weight:Number(f.get("weight"))};
-        if(write(s,{...s,weigh:[...s.weigh.filter(x=>x.day!==row.day),row]}))go("today");
+        const date=String(f.get("day")||"");
+        if(!date || date>dateKey()){notice("Choisis une date valide.");return;}
+        const values=Object.fromEntries(measures.filter(([key]) => f.get(key)!=="").map(([key]) => [key,Number(f.get(key))]));
+        if(!Object.keys(values).length){notice("Renseigne au moins une mesure.");return;}
+        const body=window.EliteBodyMeasurements;
+        if(!body?.save(date,values)){notice("Impossible d’enregistrer cette mesure. Vérifie la sauvegarde de l’appli.");return;}
+        go("today");
       }
     };
   }

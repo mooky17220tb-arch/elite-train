@@ -50,3 +50,10 @@
 .elite-progress__back{justify-self:start}
 .elite-progress__between{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .elite-progress__between h3{margin:0}
+.nt .nt-plot-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.nt .nt-plot-tabs .nt-btn{font-size:12px;padding:4px 6px;min-height:37px}
+.nt .nt-plot-tabs .nt-btn[aria-pressed=true]{border-color:var(--lime);color:var(--lime)}
+.nt .nt-plot{width:100%;height:auto;overflow:visible}
+.nt .nt-plot__grid{stroke:var(--edge);stroke-dasharray:3 4;fill:none}
+.nt .nt-plot polyline{fill:none;stroke:var(--lime);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.nt .nt-plot circle{fill:var(--lime);stroke:#101c15;stroke-width:1}

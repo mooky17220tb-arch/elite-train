@@ -10540,6 +10540,28 @@ function renderLegacySettings() {
   `;
 }
 
+// Keep existing mensurations in the regular workout backup and show them in Nutrition.
+window.EliteBodyMeasurements = {
+  list() {
+    return getSortedBodyMetrics().map(entry => ({
+      day: isoToDateInput(entry.date), weight: entry.weight, waist: entry.waist,
+      arms: entry.arms, thighs: entry.thighs,
+    }));
+  },
+  save(day, values) {
+    if (sanitizeDateInputValue(day, "") !== day || !day) return false;
+    const before = state.bodyMetrics;
+    const recent = getSortedBodyMetrics().find(entry => isoToDateInput(entry.date, "") === day);
+    const entry = sanitizeBodyMetricEntry({ ...recent, ...values, date: recent?.date || dateInputValueToIso(day) });
+    if (!entry) return false;
+    state.bodyMetrics = [entry, ...before.filter(item => item !== recent)]
+      .sort((a,b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    if (saveState()) return true;
+    state.bodyMetrics = before;
+    return false;
+  },
+};
+
 function renderBody() {
   if (state.screen === "nutrition") return window.EliteNutrition?.render() || "<p>Nutrition indisponible.</p>";
   if (state.screen === "dashboard") return renderPremiumDashboard();
@@ -12893,6 +12915,7 @@ function renderHistoryOverview() {
 
   return `
     <section class="history-list">
+      ${activeSectionFilter !== "records" ? `
       <article class="surface surface-pad stack-sm" data-accent-day="${state.day}">
         <div class="dashboard-section-head">
           <div>
@@ -12919,6 +12942,8 @@ function renderHistoryOverview() {
             .join("")}
         </div>
       </article>
+
+      ` : ""}
 
       ${cardioSection}
       ${bodySection}
@@ -13264,7 +13289,6 @@ function renderHistory() {
     return renderHistoryDetail();
   }
   const section = sanitizeHistorySectionFilter(state.historySectionFilter);
-  const sectionNames = {cardio:"Cardio",body:"Mensurations",reviews:"Ressenti"};
   if (section !== "all") {
     return `
       <div class="stack-md elite-progress">
@@ -13298,12 +13322,6 @@ function renderHistory() {
           </button>`).join("") : `
             <article class="surface surface-pad stack-sm"><strong>Pas encore de séance enregistrée</strong><span class="muted">Ta première séance apparaîtra ici.</span><button class="button button--ghost button--compact" data-screen="workout">Ouvrir ma séance</button></article>`}
       </div>
-      <details class="surface surface-pad elite-progress__details">
-        <summary>Autres suivis</summary>
-        <div class="elite-progress__shortcuts">
-          ${Object.entries(sectionNames).map(([key,label])=>`<button class="button button--ghost button--compact" data-action="open-history-section" data-history-section="${key}">${label}</button>`).join("")}
-        </div>
-      </details>
       <details class="surface surface-pad elite-progress__details" aria-label="Copie de sauvegarde">
         <summary>Sauvegarde et restauration</summary>
         <div class="stack-sm elite-progress__shortcuts">
