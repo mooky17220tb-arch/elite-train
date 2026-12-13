@@ -11800,8 +11800,8 @@ function renderPremiumDashboard() {
             <button class="button button--ghost" data-action="choose-program">
               Changer de programme
             </button>
-            <button class="button button--ghost dashboard-hero__history" data-screen="history">
-              Voir ma progression
+            <button class="button button--ghost dashboard-hero__history" data-action="open-history-section" data-history-section="all">
+              Mes progrès
             </button>
           </div>
 
@@ -12382,7 +12382,7 @@ function renderPlannerActivityIcon(type = "workout") {
 }
 
 function getNavItems() {
-  return ["dashboard", "workout", "history", "nutrition", "plan", "settings"].map((screen) => ({
+  return ["dashboard", "workout", "nutrition", "plan"].map((screen) => ({
     screen,
     ...getScreenMeta(screen),
   }));
@@ -13260,23 +13260,59 @@ function renderHistoryDetail() {
 }
 
 function renderHistory() {
-  if (state.historyDetailKey) {
+  if (state.historyDetailKey && getHistoryDetailEntries(state.historyDetailKey).length) {
     return renderHistoryDetail();
   }
-
+  const section = sanitizeHistorySectionFilter(state.historySectionFilter);
+  const sectionNames = {cardio:"Cardio",body:"Mensurations",reviews:"Ressenti"};
+  if (section !== "all") {
+    return `
+      <div class="stack-md elite-progress">
+        <button class="button button--ghost button--compact elite-progress__back" data-action="open-history-section" data-history-section="all">‹ Mes progrès</button>
+        ${renderHistoryOverview()}
+      </div>`;
+  }
+  const cards = getHistoryOverviewCards();
+  const week = getWeeklySessionCount();
+  const count = getSessionCount();
   const backup = getBackupExportSnapshot();
   return `
-    <div class="stack-md">
-      <article class="surface surface-pad stack-sm" aria-label="Copie de sauvegarde">
-        <div class="label">Copie de sauvegarde</div>
-        <div class="muted">Dernier export : ${escapeFocusText(backup.lastExportLabel)}</div>
-        <button type="button" class="button button--ghost button--compact" data-action="export-backup">
-          Sauvegarder dans Fichiers
-        </button>
-        <div class="muted">Sur iPhone, choisis « Enregistrer dans Fichiers » dans le menu de partage.</div>
+    <section class="stack-md elite-progress">
+      <button class="button button--ghost button--compact elite-progress__back" data-screen="dashboard">‹ Accueil</button>
+      <article class="surface surface-pad elite-progress__hero">
+        <div class="label">Entraînement</div>
+        <h2 class="section-title">Mes progrès</h2>
+        <p class="muted">Retrouve tes séances et les courbes de tes exercices.</p>
+        <div class="elite-progress__stats">
+          <div><strong>${week}</strong><span>7 derniers jours</span></div>
+          <div><strong>${count}</strong><span>Séances au total</span></div>
+        </div>
       </article>
-      ${renderHistoryOverview()}
-    </div>
+      <div class="stack-sm">
+        <div class="elite-progress__between"><h3 class="section-title">Par type de séance</h3><button class="button button--ghost button--compact" data-action="open-history-section" data-history-section="records">Records</button></div>
+        ${cards.length ? cards.map(card => `
+          <button class="surface surface-pad elite-progress__row" type="button" data-action="open-history-detail" data-history-key="${escapeFocusText(card.key)}" data-accent-day="${escapeFocusText(card.day)}">
+            <span class="elite-progress__mark" aria-hidden="true">${renderNavIcon("workout")}</span>
+            <span><strong>${escapeFocusText(card.day)}</strong><small>Dernière séance : ${escapeFocusText(formatDate(card.lastDate))} · ${card.exerciseCount} exercice${card.exerciseCount > 1 ? "s" : ""}</small></span>
+            <span class="elite-progress__arrow" aria-hidden="true">›</span>
+          </button>`).join("") : `
+            <article class="surface surface-pad stack-sm"><strong>Pas encore de séance enregistrée</strong><span class="muted">Ta première séance apparaîtra ici.</span><button class="button button--ghost button--compact" data-screen="workout">Ouvrir ma séance</button></article>`}
+      </div>
+      <details class="surface surface-pad elite-progress__details">
+        <summary>Autres suivis</summary>
+        <div class="elite-progress__shortcuts">
+          ${Object.entries(sectionNames).map(([key,label])=>`<button class="button button--ghost button--compact" data-action="open-history-section" data-history-section="${key}">${label}</button>`).join("")}
+        </div>
+      </details>
+      <details class="surface surface-pad elite-progress__details" aria-label="Copie de sauvegarde">
+        <summary>Sauvegarde et restauration</summary>
+        <div class="stack-sm elite-progress__shortcuts">
+          <div class="muted">Dernier export : ${escapeFocusText(backup.lastExportLabel)}</div>
+          <button type="button" class="button button--ghost button--compact" data-action="export-backup">Sauvegarder dans Fichiers</button>
+          <button type="button" class="button button--ghost button--compact" data-action="open-backup-settings">Gérer mes sauvegardes</button>
+        </div>
+      </details>
+    </section>
   `;
 }
 
@@ -13337,6 +13373,7 @@ function renderApp({ resetScroll = false } = {}) {
             </div>
           </div>
 
+          <div class="elite-header-actions">
           <button
             class="timer-button ${state.timer.active ? "is-active" : ""} ${isTimerEndingSoon ? "is-warning" : ""} ${hasTimerProgress ? "has-progress" : ""}"
             data-action="toggle-timer"
@@ -13351,6 +13388,8 @@ function renderApp({ resetScroll = false } = {}) {
               <span class="timer-button__progress-fill"></span>
             </span>
           </button>
+          ${hideBottomNav ? "" : `<button type="button" class="elite-settings-gear" data-screen="settings" aria-label="Réglages" title="Réglages">${renderNavIcon("settings")}</button>`}
+          </div>
         </div>
       </header>
 
@@ -13365,7 +13404,7 @@ function renderApp({ resetScroll = false } = {}) {
         hideBottomNav
           ? ""
           : `
-              <nav class="bottom-nav bottom-nav--nutrition">
+              <nav class="bottom-nav bottom-nav--simple" aria-label="Navigation principale">
                 <div class="bottom-nav__inner">
                   ${navItems
                     .map(
