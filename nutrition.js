@@ -1,0 +1,251 @@
+(() => {
+  "use strict";
+  const KEY = "elite-train-nutrition-v1";
+  const goals = {
+    loss: ["Perdre du poids","Réduire mon poids progressivement.","↘"],
+    gain: ["Prendre du muscle","Soutenir mes séances de muscu.","↗"],
+    hold: ["Maintenir mon poids","Garder un poids stable.","→"]
+  };
+  const labels = ["Calories","Protéines","Glucides","Lipides"];
+  const colors = ["#c0fa62","#5ceb8f","#62d3f0","#ffce61"];
+  const mealNames = ["Petit-déjeuner","Déjeuner","Dîner","Collation"];
+  const mealIcons = ["🍳","🍽️","🥘","🥣"];
+  const num = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:1});
+  const fmt = n => num.format(n);
+  const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const norm = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/œ/g,"oe");
+  const uid = () => window.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
+  const dateKey = (d = new Date()) => [d.getFullYear(), d.getMonth()+1, d.getDate()].map((n,i)=>String(n).padStart(i?2:4,"0")).join("-");
+  const dateLabel = d => new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
+  const days = (a,b) => Math.round((Date.parse(a+"T12:00:00Z")-Date.parse(b+"T12:00:00Z"))/86400000);
+  const shift = (key,n) => {const d=new Date(key+"T12:00:00");d.setDate(d.getDate()+n);return dateKey(d)};
+  const db = (window.EliteCiqual || []).map(([id,name,...values])=>({id,name,values,search:norm(name)}));
+  const foodMap = new Map(db.map(food=>[food.id,food]));
+  const defaults = () => ({goals:null,profile:null,goal:"",meals:[],weigh:[],frequency:7,reviewFrom:null});
+  const read = () => {
+    try {
+      const o=JSON.parse(localStorage.getItem(KEY)||"null");
+      if(o && Array.isArray(o.meals) && Array.isArray(o.weigh)) return {...defaults(),...o};
+    } catch {}
+    return defaults();
+  };
+  let view="",goalDraft="",profileDraft={},targetDraft=null,mealDraft=null,day="",draw=()=>{},error="";
+  const page = () => view || (read().goals ? "today" : "goal");
+  const write = (current,next) => {
+    try {
+      if(JSON.stringify(read())!==JSON.stringify(current)) throw new Error("conflit");
+      localStorage.setItem(KEY,JSON.stringify(next));return true;
+    } catch(e) {notice(e.message==="conflit"?"Tes données ont changé dans un autre onglet. Rouvre cet écran avant de réessayer.":"Enregistrement impossible sur cet appareil.");return false;}
+  };
+  const go = v => {error="";view=v;draw();};
+  function notice(msg){ error=msg; const el=document.querySelector("#nt-error");if(el) el.textContent=msg; }
+  const button = (text,action,cls="",value="") => `<button type="button" class="nt-btn ${cls}" data-nt="${action}" data-value="${esc(value)}">${esc(text)}</button>`;
+  const heading = (title,sub="",step="") => `<div class="nt-top"><div>${step?`<div class="nt-flag">${step}</div>`:""}<h2>${title}</h2>${sub?`<p class="nt-sub">${sub}</p>`:""}</div></div>`;
+  const foot = `<p class="nt-sub">Aliments : <a href="https://doi.org/10.57745/RDMHWY" target="_blank" rel="noopener noreferrer">Anses, Ciqual 2025</a>. Données enregistrées sur cet appareil.</p>`;
+  const form = (id,inside) => `<form id="${id}" class="nt-stack">${inside}<p id="nt-error" class="nt-error" role="status">${esc(error)}</p></form>`;
+  function options(items,value) {return items.map(([val,txt])=>`<option value="${val}" ${String(val)===String(value)?"selected":""}>${txt}</option>`).join("");}
+  function input(label,name,val,min,max,step="any") {return `<label>${label}<input required type="number" inputmode="decimal" name="${name}" value="${esc(val)}" min="${min}" max="${max}" step="${step}"></label>`;}
+  function goalScreen(){
+    return heading("Quel est ton objectif ?","Choisis ton objectif de départ.","Nutrition · Étape 1 sur 2")+
+      `<div class="nt-stack">${Object.entries(goals).map(([id,[label,desc,icon]])=>`<button type="button" class="nt-goal" data-nt="pickGoal" data-value="${id}" aria-pressed="${goalDraft===id}"><span aria-hidden="true">${icon}</span><span><strong>${label}</strong><small>${desc}</small></span><i aria-hidden="true">${goalDraft===id?"✓":"○"}</i></button>`).join("")}<button class="nt-btn nt-main" data-nt="profile" ${goalDraft?"":"disabled"}>Continuer</button>${button("Entrer mes objectifs moi-même","manual","nt-quiet")}${read().goals?button("Retour","home","nt-quiet"):""}</div>`;
+  }
+  function profileScreen(){
+    const p=profileDraft;
+    return heading("Ton profil","Pour estimer tes besoins quotidiens.","Nutrition · Étape 2 sur 2")+
+    form("nt-profile",`<div class="nt-card nt-grid">${input("Poids (kg)","weight",p.weight,35,300)}${input("Taille (cm)","height",p.height,125,230)}${input("Âge","age",p.age,19,78,1)}<label>Sexe (pour le calcul)<select name="sex" required>${options([["","Choisir"],["female","Féminin"],["male","Masculin"]],p.sex)}</select></label></div>
+    <div class="nt-card nt-stack"><label>Activité hors sport<select name="activity" required>${options([["","Choisir"],["seated","Surtout assis"],["standing","Souvent debout"],["physical","Travail physique ou beaucoup de marche"]],p.activity)}</select></label>
+    ${input("Séances par semaine","sessions",p.sessions??0,0,14,1)}</div>
+    <button class="nt-btn nt-main">Voir mes objectifs</button>${button("Entrer mes objectifs moi-même","manual","nt-quiet")}${button("Retour aux objectifs","goal","nt-quiet")}`);
+  }
+  function estimate(p,goal){
+    const base=10*p.weight+6.25*p.height-5*p.age+(p.sex==="male"?5:-161);
+    const maintenance=base*({seated:1.24,standing:1.43,physical:1.60}[p.activity]+.026*Math.min(7,p.sessions));
+    const kcal=Math.round((maintenance*({loss:.9,gain:1.06,hold:1}[goal]||1))/25)*25;
+    const protein=Math.round(Math.min(1.6*p.weight,kcal*.30/4));
+    const fat=Math.round(kcal*.27/9);
+    return kcal>=1500 && kcal<=8000 && kcal>=base ? [kcal,protein,Math.max(0,Math.round((kcal-4*protein-9*fat)/4)),fat] : null;
+  }
+  function targetScreen(){
+    const t=targetDraft || ["","","",""];
+    return heading("Tes objectifs","Une cible par jour, que tu t’entraînes ou non.")+
+    form("nt-targets",`<div class="nt-grid nt-card">${[0,1,2,3].map(i=>input(labels[i]+(i?" (g)":" (kcal)"),"n"+i,t[i],i?0:1000,i?1000:8000,1)).join("")}</div>
+    <label>Rappel de pesée dans l’appli<select name="frequency">${options([[7,"Chaque semaine"],[15,"Tous les 15 jours"],[0,"Désactivé"]],read().frequency)}</select></label>
+    <p class="nt-sub">Le bilan attend au moins quatre semaines. Rien ne change sans ta validation.</p>
+    <button class="nt-btn nt-main">Enregistrer mes objectifs</button>${view==="editTargets"?button("Modifier mon profil ou mon objectif","editProfile"):""}${button("Retour",view==="manual"?(read().goals?"home":"goal"):view==="proposal"?"profile":"home","nt-quiet")}`);
+  }
+  function totals(entries){
+    const values=[0,0,0,0],missing=[false,false,false,false];
+    for(const entry of entries) entry.values.forEach((v,i)=>{ if(v===null) missing[i]=true;else values[i]+=v*entry.grams/100; });
+    return {values,missing};
+  }
+  function ring(i,used,target,missing){
+    const diff=Math.round(target-used),pct=target?Math.min(1,Math.max(0,used/target)):1;
+    const unit=i?"g":"kcal";
+    const caption = missing ? "incomplet" : diff>0 ? (i?"g restants":"kcal restantes") : diff<0 ? (i===1?"g au-dessus · atteint":unit+" au-dessus") : "objectif atteint";
+    return `<div style="--ring:${colors[i]}"><div class="nt-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="nt-track" cx="50" cy="50" r="44"></circle>${pct>0?`<circle class="nt-arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${pct*100} 100"></circle>`:""}</svg><div><strong>${missing?"—":fmt(Math.abs(diff))}</strong><small>${caption}</small></div></div>${i?`<div class="nt-ring-label">${labels[i]}</div>`:""}<div class="nt-caption nt-progress-summary">${missing?"≥ ":""}${fmt(used)} / ${fmt(target)} ${unit}</div></div>`;
+  }
+  function dashboard(s){
+    const today=dateKey(), selected=day||today;
+    const meals=s.meals.filter(m=>m.day===selected);
+    const total=totals(meals.flatMap(m=>m.entries));
+    const last=s.weigh.map(x=>x.day).sort().at(-1);
+    const due=s.frequency && (!last || days(today,last)>=s.frequency);
+    return `<div class="nt-stack"><div class="nt-between"><div><h2>Nutrition</h2></div>${button("Mes objectifs","editTargets")}</div>
+      <div class="nt-between">${button("‹","day","",shift(selected,-1))}<strong>${selected===today?"Aujourd’hui":dateLabel(selected)}</strong>${selected<today?button("›","day","",shift(selected,1)):'<span class="nt-date-spacer" aria-hidden="true"></span>'}</div>
+      <div class="nt-card nt-cal">${ring(0,total.values[0],s.goals[0],total.missing[0])}</div>
+      <div class="nt-card nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
+      <div class="nt-between"><h3>Mes repas</h3></div>${meals.length?meals.map(m=>{const t=totals(m.entries);return `<button type="button" class="nt-card nt-meal" data-nt="editMeal" data-value="${esc(m.id)}"><span aria-hidden="true">${mealIcons[m.kind]||"🍽️"}</span><span><strong>${esc(m.name)}</strong><small>${t.missing[0]?"≥ ":""}${fmt(t.values[0])} kcal · ${t.missing[1]?"≥ ":""}${fmt(t.values[1])} g de protéines</small></span><span aria-hidden="true">›</span></button>`}).join(""):`<div class="nt-card nt-sub">Aucun repas noté pour cette journée.</div>`}
+      <div class="nt-footer">${button("＋ Ajouter un repas","newMeal","nt-main")}${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
+      <div class="nt-card nt-stack"><div class="nt-between"><h3>Suivi du poids</h3>${button("Voir le bilan","review")}</div><p class="nt-sub">${due?"C’est le moment de noter ton poids.":last?"Dernière pesée : "+dateLabel(last)+".":"Tu peux noter ton poids si tu le souhaites."}</p>${button("Noter mon poids","weigh")}</div>${foot}</div>`;
+  }
+  function mealEditor(){
+    return heading(mealDraft.id?"Modifier le repas":"Ajouter un repas","Choisis l’aliment cru ou cuit selon la façon dont tu l’as pesé.")+
+      form("nt-meal",`<div class="nt-card nt-grid"><label>Repas<select name="kind">${options(mealNames.map((x,i)=>[i,x]),mealDraft.kind)}</select></label><label>Nom du repas<input name="name" maxlength="60" placeholder="Facultatif" value="${esc(mealDraft.name)}"></label></div>
+      <div class="nt-card nt-stack"><label>Chercher un aliment<input id="nt-food-search" type="search" placeholder="Ex. pâtes cuites, steak haché…" autocomplete="off"></label><div id="nt-results" class="nt-search-results"></div>
+      <p class="nt-sub">Ou ajoute un produit à partir de son étiquette.</p>${button("Ajouter un aliment manuel","customFood")}</div>
+      <div class="nt-card nt-portions">${mealDraft.entries.map((e,i)=>`<div class="nt-line"><strong>${esc(e.name)}</strong><label>Grammes<input required type="number" inputmode="decimal" min="0.1" max="5000" step="any" name="grams${i}" value="${esc(e.grams)}"></label><button class="nt-btn" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>`).join("")||'<p class="nt-sub">Ajoute un aliment pour voir les totaux.</p>'}
+      <p id="nt-total" class="nt-sub" aria-live="polite">${mealTotal()}</p></div>
+      <button class="nt-btn nt-main" ${mealDraft.entries.length?"":"disabled"}>Enregistrer le repas</button>${mealDraft.id?button("Supprimer ce repas","deleteMeal","nt-danger"):""}${button("Annuler","home","nt-quiet")}${foot}`);
+  }
+  function mealTotal(){
+    const t=totals(mealDraft.entries);
+    return t.values.map((x,i)=>(t.missing[i]?"≥ ":"")+fmt(x)+(i?" g "+labels[i].toLowerCase():" kcal")).join(" · ")+(t.missing.some(Boolean)?" · valeurs incomplètes":"");
+  }
+  function customFood(){
+    return heading("Aliment manuel","Recopie les valeurs pour 100 g depuis l’étiquette.")+
+      form("nt-custom",`<div class="nt-card nt-stack"><label>Nom<input name="name" required maxlength="100"></label><div class="nt-grid">${labels.map((v,i)=>input(v+(i?" (g)":" (kcal)"),"n"+i,"",0,i?100:1000)).join("")}</div></div>
+       <button class="nt-btn nt-main">Ajouter au repas</button>${button("Retour","backMeal","nt-quiet")}`);
+  }
+  function recent(s){
+    const seen=new Set(),recent=[...s.meals].reverse().filter(m=>{
+      const key=m.name+"|"+m.entries.map(e=>e.name).sort().join("|"); if(seen.has(key))return false;seen.add(key);return true;
+    }).slice(0,15);
+    return heading("Reprendre un repas","Tu pourras ajuster les quantités avant d’enregistrer.")+`<div class="nt-stack">${recent.map(m=>button(m.name+" · "+dateLabel(m.day),"copyMeal","nt-result",m.id)).join("")}${button("Retour","home","nt-quiet")}</div>`;
+  }
+  function weighScreen(s){
+    const today=dateKey();
+    return heading("Noter mon poids","Une pesée ne change jamais tes objectifs.")+
+      form("nt-weigh",`<div class="nt-card nt-stack"><label>Date<input type="date" name="day" required value="${today}" max="${today}"></label>${input("Poids (kg)","weight",s.weigh.find(x=>x.day===today)?.weight,35,300)}</div>
+       <button class="nt-btn nt-main">Enregistrer la pesée</button>${button("Retour","home","nt-quiet")}`)+
+       (s.weigh.length?`<div class="nt-card nt-stack"><h3>Dernières pesées</h3>${[...s.weigh].sort((a,b)=>b.day.localeCompare(a.day)).slice(0,8).map(x=>`<div class="nt-between"><span>${dateLabel(x.day)}</span><strong>${fmt(x.weight)} kg</strong></div>`).join("")}</div>`:"");
+  }
+  function review(s,today=dateKey()){
+    const age=s.reviewFrom?days(today,s.reviewFrom):0;
+    if(age<28)return {message:`Premier bilan dans ${28-age} j. Une pesée par semaine donne un repère plus fiable qu’un seul chiffre.`};
+    const ws=s.weigh.filter(r=>days(today,r.day)>=0 && days(today,r.day)<=27).sort((a,b)=>a.day.localeCompare(b.day));
+    if(ws.length<4||days(ws.at(-1).day,ws[0].day)<18)return {message:"Pas assez de recul sur les pesées pour proposer un ajustement."};
+    const first=ws.filter(w=>days(today,w.day)>=14),second=ws.filter(w=>days(today,w.day)<14);
+    if(first.length<2||second.length<2)return {message:"Il faut des pesées réparties sur les quatre dernières semaines."};
+    const mean=a=>a.reduce((z,x)=>z+x.weight,0)/a.length;
+    const change=mean(second)-mean(first);
+    const logged=new Map();
+    for(const m of s.meals)if(days(today,m.day)>=0&&days(today,m.day)<28) logged.set(m.day,[...(logged.get(m.day)||[]),m]);
+    const full=[...logged.values()].flatMap(ms=>{if(new Set(ms.map(m=>m.kind)).size<2)return [];const t=totals(ms.flatMap(m=>m.entries));return t.missing[0]||t.values[0]<s.goals[0]*.7?[]:[t.values[0]];});
+    if(full.length<18)return {change,message:"Trop peu de journées renseignées pour proposer un ajustement."};
+    if(Math.abs(full.reduce((a,b)=>a+b,0)/full.length-s.goals[0])>s.goals[0]*.12)return {change,message:"Les apports notés s’écartent de la cible. Garde ton objectif pour l’instant et vérifie que ton journal est complet."};
+    if(!s.profile?.sex) return {change,message:"Objectifs saisis manuellement : aucun changement automatique proposé."};
+    let delta=0;
+    if(s.goal==="loss"){if(change>-.25)delta=-100;else if(change< -mean(first)*.018)delta=100;}
+    if(s.goal==="gain"){if(change<.05)delta=100;else if(change>mean(first)*.012)delta=-100;}
+    if(s.goal==="hold"){if(change>mean(first)*.008)delta=-100;else if(change< -mean(first)*.008)delta=100;}
+    const base=10*mean(second)+6.25*s.profile.height-5*s.profile.age+(s.profile.sex==="male"?5:-161);
+    if(!delta||s.goals[0]+delta<Math.max(1500,base)||s.goals[0]+delta>8000||s.goals[2]+delta/4<0)return {change,message:"On garde tes objectifs pour l’instant."};
+    return {change,delta,message:s.goal==="gain"?"La balance ne mesure pas le muscle. Vérifie aussi tes progrès en séance avant de décider.":"La tendance de poids et les repas notés permettent de proposer un petit ajustement."};
+  }
+  function reviewScreen(s){
+    const x=review(s);
+    return heading("Bilan nutrition","La tendance compte plus qu’une seule pesée.")+`<div class="nt-card nt-stack">${x.change===undefined?"":`<strong>Tendance : ${x.change>0?"+":""}${fmt(x.change)} kg entre les deux quinzaines.</strong>`}<p>${x.message}</p>${x.delta?`<p>${fmt(s.goals[0])} → <strong>${fmt(s.goals[0]+x.delta)} kcal par jour</strong></p><p class="nt-sub">Protéines et lipides inchangés. Glucides : ${fmt(s.goals[2])} → ${fmt(s.goals[2]+x.delta/4)} g.</p>${button("Appliquer l’ajustement","applyReview","nt-main")}`:""}${button("Retour","home","nt-quiet")}<p id="nt-error" class="nt-error" role="status">${esc(error)}</p></div>`;
+  }
+  function render(){
+    const s=read(),current=page();
+    let content=({
+      goal:()=>goalScreen(),profile:()=>profileScreen(),manual:()=>targetScreen(),proposal:()=>targetScreen(),editTargets:()=>targetScreen(),
+      today:()=>dashboard(s),meal:()=>mealEditor(),custom:()=>customFood(),reuse:()=>recent(s),weigh:()=>weighScreen(s),review:()=>reviewScreen(s)
+    }[current]||(()=>dashboard(s)))();
+    return `<section class="nt" aria-label="Nutrition">${content}</section>`;
+  }
+  function capture(formEl){
+    if(!formEl||!mealDraft)return;
+    const f=new FormData(formEl); mealDraft.kind=Number(f.get("kind"))||0;mealDraft.name=String(f.get("name")||"").trim();
+    mealDraft.entries.forEach((e,i)=>{const g=f.get("grams"+i);if(g!==null&&g!=="")e.grams=Number(g)});
+  }
+  function searchInto(q,el){
+    const terms=norm(q).trim().split(/\s+/).filter(Boolean);
+    if(!terms.length){el.innerHTML="";return;}
+    const results=db.filter(f=>terms.every(t=>f.search.includes(t)||(/s$/.test(t)&&f.search.includes(t.slice(0,-1))))).sort((a,b)=>Number(!a.search.startsWith(terms[0]))-Number(!b.search.startsWith(terms[0]))+((a.name.length-b.name.length)/500)).slice(0,12);
+    el.innerHTML=results.length?results.map(f=>`<button type="button" class="nt-btn nt-result" data-nt="pickFood" data-value="${esc(f.id)}">${esc(f.name)} <span>${f.values[0]===null?"—":fmt(f.values[0])+" kcal"}</span></button>`).join(""):'<p class="nt-sub">Aucun résultat. Essaie un terme plus court ou ajoute un aliment manuel.</p>';
+  }
+  function bind(rerender){
+    draw=rerender;
+    const root=document.querySelector(".nt"); if(!root)return;
+    root.onclick=e=>{
+      const b=e.target.closest("[data-nt]");if(!b)return;
+      if (b.disabled) return;
+      const a=b.dataset.nt,v=b.dataset.value,s=read();
+      if(a==="pickGoal"){if(goals[v]){goalDraft=v;go("goal");}return;}
+      if(a==="goal"){go("goal");return;}
+      if(a==="editProfile"){goalDraft=s.goal;profileDraft={...(s.profile||{})};go("goal");return;}
+      if(a==="profile"){if(goalDraft)go("profile");return;}
+      if(a==="manual"||a==="editTargets"){targetDraft=s.goals;go(a);return;}
+      if(a==="home"){go("");return;}
+      if(a==="day"){day=v;go("today");return;}
+      if(a==="newMeal"){mealDraft={kind:1,name:"",entries:[]};go("meal");return;}
+      if(a==="editMeal"||a==="copyMeal"){
+        const m=s.meals.find(x=>x.id===v);if(!m)return;
+        mealDraft=JSON.parse(JSON.stringify(m));if(a==="copyMeal")delete mealDraft.id;go("meal");return;
+      }
+      if(a==="pickFood"||a==="removeFood"||a==="customFood"){
+        capture(document.querySelector("#nt-meal"));
+        if(a==="pickFood"){const f=foodMap.get(v);if(f)mealDraft.entries.push({id:f.id,name:f.name,values:f.values,grams:100});}
+        if(a==="removeFood")mealDraft.entries.splice(Number(v),1);
+        go(a==="customFood"?"custom":"meal");return;
+      }
+      if(a==="backMeal"){go("meal");return;}
+      if(a==="deleteMeal"){
+        if(window.confirm("Supprimer ce repas ?")&&write(s,{...s,meals:s.meals.filter(m=>m.id!==mealDraft.id)}))go("today");return;
+      }
+      if(a==="reuse"||a==="weigh"||a==="review"){go(a);return;}
+      if(a==="applyReview"){
+        const x=review(s);if(!x.delta)return;
+        const t=[...s.goals];t[0]+=x.delta;t[2]+=x.delta/4;
+        if(write(s,{...s,goals:t,reviewFrom:dateKey()}))go("today");
+      }
+    };
+    root.oninput=e=>{
+      if(e.target.id==="nt-food-search")searchInto(e.target.value,root.querySelector("#nt-results"));
+      if(e.target.name?.startsWith("grams")){capture(e.target.form);root.querySelector("#nt-total").textContent=mealTotal();}
+      if(e.target.form?.id==="nt-profile") profileDraft={...Object.fromEntries(new FormData(e.target.form))};
+    };
+    root.onsubmit=e=>{
+      e.preventDefault();const f=new FormData(e.target),s=read();
+      if(e.target.id==="nt-profile"){
+        profileDraft={weight:Number(f.get("weight")),height:Number(f.get("height")),age:Number(f.get("age")),sex:f.get("sex"),activity:f.get("activity"),sessions:Number(f.get("sessions"))};
+        targetDraft=estimate(profileDraft,goalDraft);
+        if(!targetDraft){notice("Impossible de proposer des cibles adaptées à ce profil. Tu peux saisir des objectifs déjà définis avec un professionnel.");return;}
+        go("proposal");return;
+      }
+      if(e.target.id==="nt-targets"){
+        const t=labels.map((_,i)=>Number(f.get("n"+i)));
+        if(t[0]<1000||t.some(x=>!Number.isFinite(x)||x<0))return;
+        if(Math.abs(t[0]-4*t[1]-4*t[2]-9*t[3])>Math.max(100,t[0]*.12)){notice("Les calories et les macros ne correspondent pas. Vérifie les quatre valeurs.");return;}
+        if(write(s,{...s,goal:goalDraft||s.goal||"hold",profile:view==="proposal"?profileDraft:s.profile,goals:t,frequency:Number(f.get("frequency")),reviewFrom:dateKey()}))go("today");
+        return;
+      }
+      if(e.target.id==="nt-custom"){
+        const name=String(f.get("name")||"").trim();if(!name){notice("Saisis un nom pour cet aliment.");return;}
+        mealDraft.entries.push({id:uid(),name,values:labels.map((_,i)=>Number(f.get("n"+i))),grams:100});go("meal");return;
+      }
+      if(e.target.id==="nt-meal"){
+        capture(e.target);if(!mealDraft.entries.length)return;
+        const m={...mealDraft,id:mealDraft.id||uid(),day:mealDraft.id?mealDraft.day:day||dateKey(),name:mealDraft.name||mealNames[mealDraft.kind]};
+        const ms=s.meals.find(x=>x.id===m.id)?s.meals.map(x=>x.id===m.id?m:x):[...s.meals,m];
+        if(write(s,{...s,meals:ms}))go("today");return;
+      }
+      if(e.target.id==="nt-weigh"){
+        const row={day:f.get("day"),weight:Number(f.get("weight"))};
+        if(write(s,{...s,weigh:[...s.weigh.filter(x=>x.day!==row.day),row]}))go("today");
+      }
+    };
+  }
+  window.EliteNutrition={render,bind,page};
+})();

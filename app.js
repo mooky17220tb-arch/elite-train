@@ -10541,6 +10541,7 @@ function renderLegacySettings() {
 }
 
 function renderBody() {
+  if (state.screen === "nutrition") return window.EliteNutrition?.render() || "<p>Nutrition indisponible.</p>";
   if (state.screen === "dashboard") return renderPremiumDashboard();
   if (state.screen === "history") return renderHistory();
   if (state.screen === "plan") return renderPlan();
@@ -12261,6 +12262,7 @@ function renderWorkout() {
 
 function getScreenMeta(screen = state.screen) {
   return {
+    nutrition: { title: "Nutrition", kicker: "Nutrition", navLabel: "Nutrition" },
     dashboard: {
       title: "Chrono",
       kicker: "Accueil",
@@ -12294,6 +12296,7 @@ function getScreenMeta(screen = state.screen) {
 }
 
 function renderNavIcon(screen) {
+  if (screen === "nutrition") return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v6a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-2 5-2 9h4M19 3v18"></path></svg>`;
   if (screen === "dashboard") {
     return `
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -12379,7 +12382,7 @@ function renderPlannerActivityIcon(type = "workout") {
 }
 
 function getNavItems() {
-  return ["dashboard", "workout", "history", "plan", "settings"].map((screen) => ({
+  return ["dashboard", "workout", "history", "nutrition", "plan", "settings"].map((screen) => ({
     screen,
     ...getScreenMeta(screen),
   }));
@@ -13281,6 +13284,8 @@ let lastRenderedPage = "";
 
 function getNavigationPage() {
   switch (state.screen) {
+    case "nutrition":
+      return "nutrition:" + (window.EliteNutrition?.page() || "");
     case "plan":
       return JSON.stringify(["plan", state.planSection,
         state.planSection === "editor" ? state.programEditorDay : ""]);
@@ -13316,7 +13321,7 @@ function renderApp({ resetScroll = false } = {}) {
   const navItems = getNavItems();
 
   root.innerHTML = `
-    <div class="app-shell ${hideBottomNav ? "app-shell--focus" : ""}">
+    <div class="app-shell ${hideBottomNav ? "app-shell--focus" : ""} ${state.screen === "nutrition" && state.timer.seconds <= 0 ? "app-shell--nutrition" : ""}">
       <header class="app-header">
         <div class="app-width app-header__inner">
           <div class="app-header__identity">
@@ -13360,7 +13365,7 @@ function renderApp({ resetScroll = false } = {}) {
         hideBottomNav
           ? ""
           : `
-              <nav class="bottom-nav">
+              <nav class="bottom-nav bottom-nav--nutrition">
                 <div class="bottom-nav__inner">
                   ${navItems
                     .map(
@@ -13387,6 +13392,7 @@ function renderApp({ resetScroll = false } = {}) {
   `;
 
   bindEvents();
+  if (state.screen === "nutrition") window.EliteNutrition?.bind(() => renderApp());
   const previewDialog = document.getElementById("backup-preview-dialog");
   if (previewDialog) {
     previewDialog.addEventListener("cancel", (event) => {
