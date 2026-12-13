@@ -290,5 +290,42 @@
       }
     };
   }
-  window.EliteNutrition={render,bind,page};
+  const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
+  const isDate = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+  const isNonNegative = value => Number.isFinite(value) && value >= 0;
+  const isVector = (value, check) => Array.isArray(value) && value.length === 4 && value.every(check);
+  const validFood = e => isObject(e) && typeof e.name === "string" && Number.isFinite(e.grams) && e.grams > 0 &&
+    isVector(e.values, v => v === null || isNonNegative(v));
+  const validMeal = m => isObject(m) && typeof m.id === "string" && m.id.length > 0 && isDate(m.day) &&
+    Number.isInteger(m.kind) && m.kind >= 0 && m.kind < mealNames.length && typeof m.name === "string" &&
+    Array.isArray(m.entries) && m.entries.length > 0 && m.entries.every(validFood);
+  function validateBackup(o){
+    if(!isObject(o) || !Array.isArray(o.meals) || !o.meals.every(validMeal) ||
+      new Set(o.meals.map(m=>m.id)).size !== o.meals.length ||
+      !Array.isArray(o.weigh) || !o.weigh.every(w=>isObject(w) && isDate(w.day) && Number.isFinite(w.weight) && w.weight > 0) ||
+      !(o.goals === null || (isVector(o.goals,isNonNegative) && o.goals[0] > 0)) ||
+      !(o.profile === null || (isObject(o.profile) && Number.isFinite(o.profile.weight) && Number.isFinite(o.profile.height) &&
+        Number.isFinite(o.profile.age) && ["female","male"].includes(o.profile.sex) &&
+        ["seated","standing","physical"].includes(o.profile.activity) && isNonNegative(o.profile.sessions))) ||
+      !["","loss","gain","hold"].includes(o.goal) || ![0,7,15].includes(o.frequency) ||
+      !(o.reviewFrom === null || isDate(o.reviewFrom))) throw new Error("Données Nutrition incompatibles");
+    return o;
+  }
+  const backupRaw = () => localStorage.getItem(KEY);
+  function backupSnapshot(){
+    const raw=backupRaw();
+    if(raw===null) return undefined;
+    const parsed=JSON.parse(raw);
+    if(!isObject(parsed) || !Array.isArray(parsed.meals) || !Array.isArray(parsed.weigh)) throw new Error("Données Nutrition illisibles");
+    return validateBackup({...defaults(),...parsed});
+  }
+  function restoreRaw(raw){
+    if(raw===null) localStorage.removeItem(KEY);
+    else localStorage.setItem(KEY,raw);
+  }
+  function resetView(){
+    view="";chartMetric="";goalDraft="";profileDraft={};targetDraft=null;mealDraft=null;day="";error="";
+  }
+  window.EliteNutrition={render,bind,page,backupRaw,backupSnapshot,validateBackup,restoreRaw,resetView};
 })();

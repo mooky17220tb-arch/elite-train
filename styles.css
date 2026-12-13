@@ -6343,3 +6343,7 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   .workout-day-choice .day-button { gap: 6px; padding-inline: 14px; }
   .workout-day-choice .day-button__arrow { width: 29px; height: 34px; }
 }
+
+.plan-current-program p { margin: .45rem 0 0; overflow-wrap: anywhere; }
+.plan-current-program .button { width: 100%; }
+.template-preview__sequence { margin: .45rem 0 .6rem; padding-inline-start: 1.4rem; }

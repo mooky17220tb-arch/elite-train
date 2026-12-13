@@ -4498,7 +4498,7 @@ function renderProgramTemplatePreviewOverlay() {
       <article class="sheet-card template-preview-sheet" data-accent-day="${accentDay}">
         <div class="sheet-card__head">
           <div>
-            <div class="label">Apercu du programme</div>
+            <div class="label">Aperçu du programme</div>
             <h3 class="section-title">${template.title}</h3>
           </div>
           <button class="icon-button" data-action="close-program-template-preview" aria-label="Fermer l'apercu">
@@ -4513,7 +4513,7 @@ function renderProgramTemplatePreviewOverlay() {
                 template.split,
                 goalMeta?.title || "",
                 constraintMeta?.shortLabel || "",
-                `${template.days.length} jours`,
+                formatProgramRhythm(availablePreviewDays.length),
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -4522,6 +4522,13 @@ function renderProgramTemplatePreviewOverlay() {
             ${template.note ? `<div class="template-preview__note">${template.note}</div>` : ""}
           </div>
 
+          <div class="program-hint">
+            <strong>Ordre des séances</strong>
+            <ol class="template-preview__sequence">
+              ${availablePreviewDays.map((day) => `<li>${escapeFocusText(day)}</li>`).join("")}
+            </ol>
+            <span class="muted">Pas de jour imposé : tu choisis quand les faire.</span>
+          </div>
           <p class="program-hint">${alreadyActive ? "C’est déjà ton programme actif." : "Si tu confirmes, ce programme remplace tes séances prévues. Tes anciennes séances restent dans l’historique."}</p>
           ${!alreadyActive && workoutInProgress ? '<p class="template-preview__warning">Termine ta séance en cours avant de changer de programme.</p>' : ""}
 
@@ -4587,7 +4594,7 @@ function renderProgramTemplatePreviewOverlay() {
             data-action="apply-program-template"
             data-template-id="${template.id}" ${alreadyActive || workoutInProgress ? "disabled" : ""}
           >
-            ${alreadyActive ? "Programme actuel" : "Utiliser ce programme"}
+            ${alreadyActive ? "Programme actuel" : "Confirmer le changement"}
           </button>
         </div>
       </article>
@@ -6237,7 +6244,16 @@ async function exportBackup() {
   const exportCount = sanitizePositiveInteger(state.storageMeta.exportCount, 0, 0) + 1;
   const stamp = exportStamp.replace(/[:T]/g, "-").slice(0, 16);
   const filename = `elite-train-backup-${stamp}.json`;
+  let nutrition;
+  try {
+    if (!window.EliteNutrition?.backupSnapshot) throw new Error("Nutrition indisponible");
+    nutrition = window.EliteNutrition.backupSnapshot();
+  } catch (error) {
+    window.alert("La sauvegarde complète n’a pas pu être créée : les données Nutrition sont indisponibles ou illisibles. Rien n’a été modifié.");
+    return;
+  }
   const payload = {
+    ...(nutrition === undefined ? {} : { nutrition }),
     version: STORAGE_SCHEMA_VERSION,
     exportedAt: exportStamp,
     source: "elite-train-iphone",
@@ -6294,7 +6310,10 @@ async function importBackupFromFile(file) {
         .find((value) => typeof value === "string" && Number.isFinite(Date.parse(value))) || "",
       backupExportCount: sanitizePositiveInteger(nextState.backupExportCount, 1, 0),
     };
-    backupPreview = { data: importedState, date, name: file.name };
+    const hasNutrition = isEnvelope && Object.prototype.hasOwnProperty.call(parsed, "nutrition");
+    const nutrition = hasNutrition ? window.EliteNutrition.validateBackup(parsed.nutrition) : undefined;
+    const nutritionBaseline = hasNutrition ? window.EliteNutrition.backupRaw() : undefined;
+    backupPreview = { data: importedState, date, name: file.name, nutrition, nutritionBaseline };
     renderApp();
   } catch (error) {
     if (readId === backupReadId && state.screen === "settings") {
@@ -6309,7 +6328,7 @@ function getBackupSessionCount(entries = []) {
 
 function renderBackupPreview() {
   if (!backupPreview || state.screen !== "settings") return "";
-  const { data, date, name } = backupPreview;
+  const { data, date, name, nutrition } = backupPreview;
   const count = data.history?.length || 0;
   const current = state.history.length;
   const bodyCount = data.bodyMetrics?.length || 0;
@@ -6328,9 +6347,10 @@ function renderBackupPreview() {
           <div><dt>Séances dans le fichier</dt><dd>${getBackupSessionCount(data.history)} · ${count} série${count !== 1 ? "s" : ""}</dd></div>
           <div><dt>Séries sur cet appareil</dt><dd>${current}</dd></div>
           <div><dt>Cardio et mesures</dt><dd>${cardioCount} cardio · ${bodyCount} mesures</dd></div>
+          <div><dt>Nutrition</dt><dd>${nutrition ? `${nutrition.meals.length} repas · ${nutrition.goals ? "objectifs inclus" : "sans objectifs"} · ${nutrition.weigh.length} pesées archivées` : "Absente du fichier : journal et objectifs actuels conservés"}</dd></div>
           ${pending ? `<div><dt>Séance en cours dans le fichier</dt><dd>${pending} séries</dd></div>` : ""}
         </dl>
-        <p class="program-hint" id="backup-preview-warning">Restaurer remplace le programme, l’historique et les réglages de cet appareil. Rien n’est fusionné ni modifié avant ta confirmation. Annule et exporte une copie si tu veux garder les données actuelles.</p>
+        <p class="program-hint" id="backup-preview-warning">Restaurer remplace le programme, l’historique, les mesures et les réglages de cet appareil.${nutrition ? " Le journal et les objectifs Nutrition actuels seront aussi remplacés." : ""} Rien n’est fusionné ni modifié avant ta confirmation. Annule et exporte une copie si tu veux garder les données actuelles.</p>
       </div>
       <div class="sheet-card__actions backup-preview__actions">
         <button class="button button--ghost" data-action="close-backup-preview" autofocus>Annuler</button>
@@ -6353,21 +6373,43 @@ function restoreBackupPreview() {
     window.alert("Une autre fenêtre a sauvegardé. Exporte tes saisies ici et actualise avant de restaurer.");
     return;
   }
-  const importedState = backupPreview.data;
+  const { data: importedState, nutrition, nutritionBaseline } = backupPreview;
+  if (nutrition !== undefined) {
+    try {
+      if (window.EliteNutrition.backupRaw() !== nutritionBaseline) throw new Error("Données modifiées");
+    } catch (error) {
+      closeBackupPreview();
+      window.alert("Les données Nutrition ont changé. Exporte une copie si tu veux les garder, puis rouvre le fichier.");
+      return;
+    }
+  }
   const previous = { ...state, storageMeta: { ...state.storageMeta } };
   backupPreview = null;
+  let nutritionWritten = false;
   try {
     hydrateState(importedState);
+    if (nutrition !== undefined) {
+      window.EliteNutrition.restoreRaw(JSON.stringify(nutrition));
+      nutritionWritten = true;
+    }
     if (!saveState()) throw new Error("Écriture locale impossible");
-    clearWorkoutFeedback();
-    clearScheduledRestSound();
-    renderApp({resetScroll: true});
-    window.alert("Sauvegarde restaurée sur cet appareil.");
   } catch (error) {
     Object.assign(state, previous);
+    let rolledBack = true;
+    if (nutritionWritten) {
+      try { window.EliteNutrition.restoreRaw(nutritionBaseline); }
+      catch (rollbackError) { rolledBack = false; console.error(rollbackError); }
+    }
     renderApp();
-    window.alert("La restauration a échoué. Les données affichées avant l’import sont conservées.");
+    window.alert(rolledBack ? "La restauration a échoué. Les données affichées avant l’import sont conservées."
+      : "La restauration n’a pas été complète. Vérifie tes données avant de réessayer.");
+    return;
   }
+  if (nutritionWritten) window.EliteNutrition.resetView();
+  clearWorkoutFeedback();
+  clearScheduledRestSound();
+  renderApp({resetScroll: true});
+  window.alert("Sauvegarde restaurée sur cet appareil.");
 }
 
 function dismissInstallHint() {
@@ -10127,7 +10169,7 @@ function renderSettingsDataSection() {
           </div>
         </div>
 
-        <div class="install-hint">Tes données sont enregistrées sur cet appareil, pas synchronisées. Pour les retrouver sur un autre téléphone, enregistre une copie dans Fichiers (par exemple iCloud Drive), puis restaure-la sur le nouveau téléphone.</div>
+        <div class="install-hint">Un fichier regroupe tes séances, ton programme, tes repas, tes objectifs et tes mensurations. Il n’est pas synchronisé automatiquement : enregistre-le dans Fichiers (par exemple iCloud Drive), puis restaure-le sur le nouveau téléphone.</div>
 
         <div class="backup-actions">
           <button class="button button--primary" data-action="export-backup">
@@ -10273,37 +10315,24 @@ function closePlanSection() {
   renderApp();
 }
 
+function formatProgramRhythm(count) {
+  return `${count} séance${count === 1 ? "" : "s"} par semaine`;
+}
+
 function renderPlanHub() {
-  const sections = getPlanSections();
+  const sections = getPlanSections().filter((section) => section.id !== "planner");
+  const days = getProgramDays();
+  const programName = sanitizePlainText(state.programTemplateTitle, inferProgramTemplateMeta(state.program).title);
 
   return `
     <section class="stack-md settings-shell">
-      <article class="surface surface-pad stack-md settings-group">
-        <div class="dashboard-section-head">
-          <div>
-            <div class="label">Pilotage</div>
-            <h2 class="section-title dashboard-section-head__title">Plan</h2>
-          </div>
-          <div class="label">${sections.length} blocs</div>
+      <article class="surface surface-pad stack-md settings-group plan-current-program">
+        <div>
+          <div class="label">Programme en cours</div>
+          <h2 class="section-title dashboard-section-head__title">${escapeFocusText(programName)}</h2>
+          <p class="muted">${formatProgramRhythm(days.length)} · ${days.map(escapeFocusText).join(" → ")}</p>
         </div>
-        <div class="muted">
-          Programme, planning, bloc et edition rapide sont regroupes ici pour les retrouver plus vite.
-        </div>
-        <div class="history-filter-row history-filter-row--compact">
-          ${sections
-            .map(
-              (section) => `
-                <button
-                  class="history-filter-chip"
-                  data-action="open-plan-section"
-                  data-plan-section="${section.id}"
-                >
-                  ${section.label}
-                </button>
-              `
-            )
-            .join("")}
-        </div>
+        <button type="button" class="button button--primary" data-action="open-plan-section" data-plan-section="planner">Changer de programme</button>
       </article>
 
       <div class="settings-hub">
