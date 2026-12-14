@@ -115,7 +115,7 @@
       form("nt-meal",`<div class="nt-card nt-grid"><label>Repas<select name="kind">${options(mealNames.map((x,i)=>[i,x]),mealDraft.kind)}</select></label><label>Nom du repas<input name="name" maxlength="60" placeholder="Facultatif" value="${esc(mealDraft.name)}"></label></div>
       <div class="nt-card nt-stack"><label>Chercher un aliment<input id="nt-food-search" type="search" placeholder="Ex. pâtes cuites, steak haché…" autocomplete="off"></label><div id="nt-results" class="nt-search-results"></div>
       <p class="nt-sub">Ou ajoute un produit à partir de son étiquette.</p>${button("Ajouter un aliment manuel","customFood")}</div>
-      <div class="nt-card nt-portions">${mealDraft.entries.map((e,i)=>`<div class="nt-line"><strong>${esc(e.name)}</strong><label>Grammes<input required type="number" inputmode="decimal" min="0.1" max="5000" step="any" name="grams${i}" value="${esc(e.grams)}"></label><button class="nt-btn" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>`).join("")||'<p class="nt-sub">Ajoute un aliment pour voir les totaux.</p>'}
+      <div class="nt-card nt-portions">${mealDraft.entries.map((e,i)=>`<div class="nt-line"><strong>${esc(e.name)}</strong><div class="nt-portion-control"><span>Grammes</span><div class="nt-stepper"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="-10" aria-label="Retirer 10 grammes de ${esc(e.name)}">−</button><input required aria-label="Quantité de ${esc(e.name)} en grammes" type="number" inputmode="decimal" min="0.1" max="5000" step="any" name="grams${i}" value="${esc(e.grams)}"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="10" aria-label="Ajouter 10 grammes de ${esc(e.name)}">+</button></div></div><button class="nt-btn" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>`).join("")||'<p class="nt-sub">Ajoute un aliment pour voir les totaux.</p>'}
       <p id="nt-total" class="nt-sub" aria-live="polite">${mealTotal()}</p></div>
       <button class="nt-btn nt-main" ${mealDraft.entries.length?"":"disabled"}>Enregistrer le repas</button>${mealDraft.id?button("Supprimer ce repas","deleteMeal","nt-danger"):""}${button("Annuler","home","nt-quiet")}${foot}`);
   }
@@ -226,6 +226,14 @@
       if(a==="editMeal"||a==="copyMeal"){
         const m=s.meals.find(x=>x.id===v);if(!m)return;
         mealDraft=JSON.parse(JSON.stringify(m));if(a==="copyMeal")delete mealDraft.id;go("meal");return;
+      }
+      if(a==="portionStep"){
+        const field=root.querySelector("#nt-meal")?.elements.namedItem("grams"+b.dataset.index);
+        if(!field)return;
+        const old=Number(field.value)||0, step=Number(v);
+        if(![-10,10].includes(step) || (old<=0&&step<0))return;
+        field.value=String(Math.max(1,Math.min(5000,Math.round((old+step)*10)/10)));
+        field.dispatchEvent(new Event("input",{bubbles:true}));return;
       }
       if(a==="pickFood"||a==="removeFood"||a==="customFood"){
         capture(document.querySelector("#nt-meal"));
