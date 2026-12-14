@@ -19,7 +19,7 @@
   const dateLabel = d => new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
   const days = (a,b) => Math.round((Date.parse(a+"T12:00:00Z")-Date.parse(b+"T12:00:00Z"))/86400000);
   const shift = (key,n) => {const d=new Date(key+"T12:00:00");d.setDate(d.getDate()+n);return dateKey(d)};
-  const db = (window.EliteCiqual || []).map(([id,name,...values])=>({id,name,values,search:norm(name)}));
+  const db = (window.EliteCiqual || []).map(([id,name,...values])=>({id,name,values,search:norm(name),words:queryWords(name)}));
   const foodMap = new Map(db.map(food=>[food.id,food]));
   const defaults = () => ({goals:null,profile:null,goal:"",meals:[],weigh:[],frequency:7,reviewFrom:null});
   const read = () => {
@@ -202,11 +202,40 @@
     const f=new FormData(formEl); mealDraft.kind=Number(f.get("kind"))||0;mealDraft.name=String(f.get("name")||"").trim();
     mealDraft.entries.forEach((e,i)=>{const g=f.get("grams"+i);if(g!==null&&g!=="")e.grams=Number(g)});
   }
+  function queryWords(value){return norm(value).replace(/[^a-z0-9]+/g," ").trim().split(/\s+/).filter(Boolean);}
+  const knownFoods = [
+    [/^skyr(?: nature)?$/,["19724"]],
+    [/^(?:pomme(?:s)?(?: de terre)? noisette(?:s)?)(?: surgelees?)?$/,["4035","4013"]],
+    [/^(?:pomme(?:s)?(?: de terre)? noisette(?:s)?) cuites?$/,["4035"]],
+    [/^(?:pomme(?:s)?(?: de terre)? noisette(?:s)?) (?:crues?|a cuire)$/,["4013"]],
+    [/^(?:blanc|filet)(?:s)? (?:de )?poulet$/,["36017","36018","28963"]],
+    [/^(?:blanc|filet)(?:s)? (?:de )?poulet crus?$/,["36017"]],
+    [/^(?:blanc|filet)(?:s)? (?:de )?poulet (?:cuits?|grilles?|poeles?)$/,["36018"]],
+    [/^(?:pates?|pates? seches?) (?:crues?|non cuites?)$/,["9810"]],
+    [/^(?:pates?|pates? seches?) (?:cuites?)$/,["9811"]],
+    [/^(?:riz|riz blanc) cru$/,["9100"]],
+    [/^(?:riz|riz blanc) cuit$/,["9104"]],
+    [/^emmental$/,["12115","12118","12099"]],
+    [/^oeufs? durs?$/,["22010"]]
+  ];
+  function findFoods(value){
+    const words=queryWords(value),q=words.join(" ");
+    if(!q)return [];
+    const preferred=(knownFoods.find(([re])=>re.test(q))?.[1]||[]).map(id=>foodMap.get(id)).filter(Boolean);
+    const fluff=new Set(["de","d","du","des","en","le","la","les","a","au","aux"]);
+    const terms=words.filter(t=>!fluff.has(t));
+    const forms=t=>[t,...(t.length>3&&/[sx]$/.test(t)?[t.slice(0,-1)]:[])];
+    const matches=terms.length?db.filter(f=>{
+      const w=f.words;
+      return terms.every(t=>forms(t).some(k=>w.some(i=>i===k||(k.length>=3&&i.startsWith(k)&&!["cru","cuit","dur"].includes(k))||[k+"s",k+"e",k+"es"].includes(i))));
+    }).sort((a,b)=>Number(!a.search.startsWith(terms[0]))-Number(!b.search.startsWith(terms[0]))+(a.name.length-b.name.length)/500):[];
+    return [...new Map([...preferred,...matches].map(f=>[f.id,f])).values()].slice(0,12);
+  }
   function searchInto(q,el){
-    const terms=norm(q).trim().split(/\s+/).filter(Boolean);
-    if(!terms.length){el.innerHTML="";return;}
-    const results=db.filter(f=>terms.every(t=>f.search.includes(t)||(/s$/.test(t)&&f.search.includes(t.slice(0,-1))))).sort((a,b)=>Number(!a.search.startsWith(terms[0]))-Number(!b.search.startsWith(terms[0]))+((a.name.length-b.name.length)/500)).slice(0,12);
-    el.innerHTML=results.length?results.map(f=>`<button type="button" class="nt-btn nt-result" data-nt="pickFood" data-value="${esc(f.id)}">${esc(f.name)} <span>${f.values[0]===null?"—":fmt(f.values[0])+" kcal"}</span></button>`).join(""):'<p class="nt-sub">Aucun résultat. Essaie un terme plus court ou ajoute un aliment manuel.</p>';
+    if(!queryWords(q).length){el.innerHTML="";return;}
+    const results=findFoods(q),isSkyr=/^skyr(?: nature)?$/.test(queryWords(q).join(" "));
+    el.innerHTML=results.length?results.map(f=>`<button type="button" class="nt-btn nt-result" data-nt="pickFood" data-value="${esc(f.id)}">${isSkyr&&f.id==="19724"?"Skyr nature (repère) · ":""}${esc(f.name)} <span>${f.values[0]===null?"—":fmt(f.values[0])+" kcal"}</span></button>`).join(""):'<p class="nt-sub">Aucun résultat dans Ciqual. Essaie un terme plus court ou ajoute un aliment depuis son étiquette (par ex. une whey de marque).</p>';
+    if(isSkyr&&results.length)el.insertAdjacentHTML("beforeend",'<p class="nt-sub">Repère générique Ciqual. Pour ton pot, utilise l’étiquette si les valeurs diffèrent.</p>');
   }
   function bind(rerender){
     draw=rerender;
