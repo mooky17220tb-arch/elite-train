@@ -3951,61 +3951,29 @@ function setRepsInputValue(value) {
   syncValidationButton();
 }
 
-function getRepQuickPicks() {
-  const active = getActiveExercise();
+function getRepQuickPicks(active = getActiveExercise()) {
   if (!active) return [];
-
-  const midpoint =
-    active.minReps === active.maxReps
-      ? active.maxReps
-      : Math.round((active.minReps + active.maxReps) / 2);
-  const last = getLastPerformance();
-  const picks = [];
-
-  if (last?.reps) {
-    picks.push({ value: last.reps, label: `${last.reps}`, meta: "Dernier" });
+  const min = parseRepsInput(active.minReps);
+  const max = parseRepsInput(active.maxReps);
+  if (!min || !max || max < min) return [];
+  if (max - min >= 3) {
+    return [min, min + Math.ceil((max - min) / 3), min + Math.ceil(2 * (max - min) / 3), max];
   }
-
-  [
-    { value: active.minReps, meta: "Min" },
-    { value: midpoint, meta: "Cible" },
-    { value: active.maxReps, meta: "Max" },
-  ].forEach((pick) => {
-    if (!picks.some((item) => item.value === pick.value)) {
-      picks.push({ value: pick.value, label: `${pick.value}`, meta: pick.meta });
-    }
-  });
-
-  return picks.slice(0, 4);
+  const start = Math.max(1, min - Math.floor((4 - (max - min + 1)) / 2));
+  return [start, start + 1, start + 2, start + 3];
 }
 
-function renderRepQuickPicks() {
-  const picks = getRepQuickPicks();
+function renderRepQuickPicks(active) {
+  const picks = getRepQuickPicks(active);
   if (!picks.length) return "";
-
-  const buttons = picks
-    .map((pick) => {
-      const activeClass = String(pick.value) === state.repsInput ? " is-active" : "";
-      return `
-        <button
-          class="rep-quick-pick${activeClass}"
-          type="button"
-          data-action="pick-reps"
-          data-reps-value="${pick.value}"
-          aria-label="Utiliser ${pick.value} reps"
-        >
-          <strong>${pick.label}</strong>
-          <span>${pick.meta}</span>
-        </button>
-      `;
-    })
-    .join("");
-
-  return `
-    <div class="rep-quick-picks">
-      ${buttons}
-    </div>
-  `;
+  return `<div class="rep-quick-picks" role="group" aria-label="Raccourcis de répétitions">
+    ${picks.map((reps) => {
+      const current = reps === parseRepsInput();
+      return `<button class="rep-quick-pick${current ? " is-active" : ""}" type="button"
+        data-action="pick-reps" data-reps-value="${reps}" aria-pressed="${current}"
+        aria-label="${reps} répétitions"><strong>${reps}</strong></button>`;
+    }).join("")}
+  </div>`;
 }
 
 function getAdviceShortLabel(adviceType) {
@@ -4172,6 +4140,14 @@ function syncValidationButton() {
   button.innerHTML = renderValidationButtonContent(advice);
   button.setAttribute("aria-label", getValidationButtonLabel(advice));
   button.disabled = !hasValidRepsInput();
+  const reps = parseRepsInput();
+  document.querySelectorAll(".rep-quick-pick").forEach((pick) => {
+    const current = reps === Number(pick.dataset.repsValue);
+    pick.classList.toggle("is-active", current);
+    pick.setAttribute("aria-pressed", String(current));
+  });
+  const minus = document.querySelector('[data-action="decrease-reps"]');
+  if (minus) minus.disabled = reps === 1;
 }
 
 function getExerciseIndexForEntry(entry, day = state.day) {
@@ -10696,6 +10672,12 @@ function bindEvents() {
         handleValidation();
       }
 
+      if (action === "increase-reps" || action === "decrease-reps") {
+        const reps = parseRepsInput() ?? (parseRepsInput(getActiveExercise()?.minReps) || 1);
+        const next = reps + (action === "increase-reps" ? 1 : -1);
+        if (Number.isSafeInteger(next)) setRepsInputValue(Math.max(1, next));
+      }
+
       if (action === "pick-reps") {
         setRepsInputValue(button.dataset.repsValue);
       }
@@ -11916,33 +11898,31 @@ function renderFixedLoadProgress(active, settings) {
 }
 
 const EXERCISE_ART = {
-  "ecarte poulie": ["push", 0, "pectoraux"],
-  "developpe couche": ["push", 1, "pectoraux"],
-  "incline halteres": ["incline", null, "haut des pectoraux"],
-  "elevations laterales": ["push", 2, "côté des épaules"],
-  "developpe epaules": ["push", 3, "épaules"],
-  "triceps poulie": ["pull", 0, "triceps"],
-  "pullover poulie": ["pull", 1, "grands dorsaux"],
-  "tirage vertical": ["pull", 2, "grands dorsaux"],
-  "rowing haltere": ["pull", 3, "grand dorsal et milieu du dos"],
-  "rowing poulie": ["mix", 0, "milieu du dos"],
-  "curl incline": ["mix", 1, "biceps"],
-  "curl poulie": ["mix", 2, "biceps"],
-  "leg curl": ["mix", 3, "arrière des cuisses"],
-  "squat halteres": ["legs", 0, "quadriceps"],
-  "fentes": ["legs", 1, "quadriceps et fessiers"],
-  "hip thrust": ["legs", 2, "fessiers"],
-  "mollets": ["legs", 3, "mollets"],
-  "tirage horizontal": ["mix", 0, "milieu du dos"],
-  "oiseau": ["upper", 1, "arrière des épaules"],
-  "curl bras": ["upper", 2, "biceps"],
-  "triceps bras": ["upper", 3, "triceps"],
+  "ecarte poulie": ["push", 0, "Pectoraux", "cable"],
+  "developpe couche": ["push", 1, "Pectoraux · Triceps · Épaules", "barbell"],
+  "incline halteres": ["incline", null, "Haut des pectoraux · Épaules · Triceps", "dumbbell"],
+  "developpe incline halteres": ["incline", null, "Haut des pectoraux · Épaules · Triceps", "dumbbell"],
+  "elevations laterales": ["push", 2, "Épaules", "dumbbell"],
+  "developpe epaules": ["push", 3, "Épaules · Triceps", "dumbbell"],
+  "triceps poulie": ["pull", 0, "Triceps", "cable"],
+  "pullover poulie": ["pull", 1, "Grands dorsaux", "cable"],
+  "tirage vertical": ["pull", 2, "Grands dorsaux · Biceps", "cable"],
+  "rowing haltere": ["pull", 3, "Grand dorsal · Milieu du dos", "dumbbell"],
+  "rowing poulie": ["mix", 0, "Milieu du dos · Biceps", "cable"],
+  "curl incline": ["mix", 1, "Biceps", "dumbbell"],
+  "curl poulie": ["mix", 2, "Biceps", "cable"],
+  "squat halteres": ["legs", 0, "Quadriceps · Fessiers", "dumbbell"],
+  "hip thrust": ["legs", 2, "Fessiers", "barbell"],
+  "tirage horizontal": ["mix", 0, "Milieu du dos · Biceps", "cable"],
 };
 
-function getExerciseArt(exercise) {
-  const name = String(exercise || "").trim().toLowerCase().normalize("NFD")
+function getExerciseArt(active, equipment) {
+  const name = String(active.exercise || "").trim().toLowerCase().normalize("NFD")
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
-  return Object.hasOwn(EXERCISE_ART, name) ? EXERCISE_ART[name] : null;
+  const art = Object.hasOwn(EXERCISE_ART, name) ? EXERCISE_ART[name] : null;
+  const profile = art?.[3];
+  if (!profile) return null;
+  return (profile === "cable" ? isFt2Equipment(equipment) : equipment.profile === profile) ? art : null;
 }
 
 function renderExerciseArt(art) {
@@ -11959,38 +11939,32 @@ function renderWeightView(settings, active, last) {
   const equipment = getLoadEquipment(active);
   const ft2Pin = isFt2Equipment(equipment)
     ? getFt2Loads(equipment).find((option) => option.load === settings.load) : null;
-  const art = getExerciseArt(active.exercise);
+  const art = getExerciseArt(active, equipment);
+  const adjust = isNumericLoad(settings.load);
+  const loadLabel = adjust
+    ? `<span class="weight-card__number">${settings.load.toLocaleString("fr-FR")}<span class="weight-card__unit"> kg</span></span>`
+    : `<span class="weight-card__free">${escapeFocusText(settings.loadLabel || "Charge libre")}</span>`;
+  const step = (direction, sign, label) => `<button type="button" class="icon-button focus-load-step"
+    data-action="${direction === "up" ? "increase" : "decrease"}-load" aria-label="${label}"
+    ${getSteppedLoad(settings.load, direction, active, equipment) === settings.load ? "disabled" : ""}>${sign}</button>`;
+  const detail = equipment.profile === "ft2-stack"
+    ? (ft2Pin ? formatFt2Pin(ft2Pin) : "Une colonne")
+    : (equipment.profile === "dumbbell" ? "Par haltère" : getEquipmentShortLabel(equipment));
 
   return `
-    <div class="weight-card weight-card--focus" data-accent-day="${theme.accentDay}">
-      ${
-        settings.deload
-          ? `<div class="deload-chip"><span class="pill pill--amber">Deload suggere</span></div>`
-          : ""
-      }
-      <div class="weight-card__head">
-        <div class="label">${equipment.profile === "ft2-stack" ? (ft2Pin?.addOn ? "Colonne + appoint" : "Une colonne") : (ft2Pin ? formatFt2Pin(ft2Pin) : "Poids cible")}</div>
-        <span class="weight-card__theme">${last
-          ? `Dernière : ${last.reps} × ${escapeFocusText(formatLoad(last.load, last.loadLabel))}`
-          : getEquipmentShortLabel(equipment)}</span>
+    <div class="weight-card weight-card--focus focus-exercise-panel${art ? " focus-exercise-panel--art" : ""}" data-accent-day="${theme.accentDay}">
+      <div class="focus-exercise-top">
+        <h2 class="hero-title">${escapeFocusText(active.exercise)}</h2>
+        ${settings.deload ? `<span class="pill pill--amber">Deload suggéré</span>` : ""}
       </div>
-      <div class="weight-card__value ${isNumericLoad(settings.load) ? "weight-card__value--adjustable" : ""}${art ? " weight-card__value--with-art" : ""}">
-        ${
-          isNumericLoad(settings.load)
-            ? `<span class="weight-card__number">${settings.load}<span class="weight-card__unit">kg</span></span>`
-            : `<span class="weight-card__free">${settings.loadLabel || "Charge libre"}</span>`
-        }
-        ${isNumericLoad(settings.load) ? `
-          <div class="focus-load-controls" role="group" aria-label="Ajuster la charge">
-            <button type="button" class="icon-button" data-action="decrease-load" aria-label="Baisser la charge" ${getSteppedLoad(settings.load, "down", active, equipment) === settings.load ? "disabled" : ""}>−</button>
-            <button type="button" class="icon-button" data-action="increase-load" aria-label="Augmenter la charge" ${getSteppedLoad(settings.load, "up", active, equipment) === settings.load ? "disabled" : ""}>+</button>
-          </div>` : ""}
-        ${renderExerciseArt(art)}
+      ${art ? `<div class="focus-exercise-figure">${renderExerciseArt(art)}</div>
+        <p class="focus-exercise-muscles">${art[2]}</p>` : ""}
+      <div class="focus-load-row" role="group" aria-label="Ajuster la charge">
+        ${adjust ? step("down", "−", "Baisser la charge") : ""}
+        <div class="focus-load-readout">${loadLabel}<small>${escapeFocusText(detail)} · Repos ${active.rest} s</small></div>
+        ${adjust ? step("up", "+", "Augmenter la charge") : ""}
       </div>
-      <div class="goal-line">
-        <span class="goal-line__chip">Objectif ${active.targetLabel} reps</span>
-        <span class="goal-line__chip">Repos ${active.rest}s</span>
-      </div>
+      ${last ? `<div class="focus-exercise-last">Dernière : ${last.reps} × ${escapeFocusText(formatLoad(last.load, last.loadLabel))}</div>` : ""}
       ${renderFixedLoadProgress(active, settings)}
     </div>
   `;
@@ -12208,9 +12182,6 @@ function renderWorkout() {
   const position = getWorkoutPosition();
   const lastSetMarkup = renderLastSetActions();
   const hasLastSet = Boolean(lastSetMarkup);
-  const availableWorkoutSections = hasLastSet
-    ? WORKOUT_SECTION_FILTERS
-    : WORKOUT_SECTION_FILTERS.filter((section) => section.key === "all");
   const normalizedWorkoutSection = sanitizeWorkoutSectionFilter(state.workoutSectionFilter);
   const activeWorkoutSection =
     hasLastSet || normalizedWorkoutSection === "all" ? normalizedWorkoutSection : "all";
@@ -12236,90 +12207,51 @@ function renderWorkout() {
 
   return `
     <section class="surface surface-pad-lg stack-md workout-shell workout-shell--focus" data-accent-day="${theme.accentDay}">
-      <div class="row row-start workout-shell__header">
-        <div class="workout-shell__hero-copy">
-          <div class="workout-shell__eyebrow-row">
-            <span class="pill">${active.series}</span>
-            <span class="workout-shell__day-badge">${theme.badge}</span>
-          </div>
-          <h2 class="hero-title">${active.exercise}</h2>
-          <div class="workout-shell__subtitle">${theme.subtitle}</div>
-          <span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span>
-        </div>
-        <div class="workout-shell__tools">
-          <button
-            class="icon-button workout-tool-button ${state.showPlates ? "is-active" : ""}"
-            data-action="toggle-plates"
-            aria-label="${state.showPlates ? "Masquer le materiel" : "Afficher le materiel"}"
-            aria-pressed="${state.showPlates}"
-          >
-            Materiel
-          </button>
-        </div>
+      <div class="focus-toolbar">
+        <button type="button" class="focus-toolbar-button focus-toolbar-back" data-action="leave-workout-screen"
+          aria-label="Retour à l’accueil" title="Retour à l’accueil">‹</button>
+        <span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span>
+        ${hasLastSet ? `<button type="button" class="focus-toolbar-button" data-action="set-workout-section-filter"
+          data-workout-section="${showLastSetSection ? "all" : "last"}"
+          aria-label="${showLastSetSection ? "Revenir à la série en cours" : "Voir la dernière série"}"
+          title="${showLastSetSection ? "Série en cours" : "Dernière série"}">${showLastSetSection ? "Suite" : "Préc."}</button>` : ""}
+        <button type="button" class="focus-toolbar-button" data-action="toggle-plates"
+          aria-label="${state.showPlates ? "Masquer le matériel" : "Afficher le matériel"}"
+          aria-pressed="${state.showPlates}">Matériel</button>
       </div>
-
-      <div class="history-filter-row history-filter-row--compact">
-        <button
-          class="history-filter-chip history-filter-chip--back"
-          data-action="leave-workout-screen"
-          aria-label="Retour a l'accueil"
-        >
-          <span aria-hidden="true">←</span>
-          <span>Retour</span>
-        </button>
-        ${availableWorkoutSections
-          .map(
-            (section) => `
-              <button
-                class="history-filter-chip ${activeWorkoutSection === section.key ? "is-active" : ""}"
-                data-action="set-workout-section-filter"
-                data-workout-section="${section.key}"
-                aria-pressed="${activeWorkoutSection === section.key ? "true" : "false"}"
-              >
-                ${section.label}
-              </button>
-            `
-          )
-          .join("")}
-      </div>
+      ${state.showPlates && showMainWorkoutSection ? `<h2 class="hero-title focus-equipment-heading">${escapeFocusText(active.exercise)}</h2>` : ""}
 
       ${
         showMainWorkoutSection
           ? `
             ${state.showPlates ? renderPlateView(settings) : renderWeightView(settings, active, last)}
 
-            <div class="stack-md workout-entry-panel">
-              <div class="workout-entry-row">
-                <div class="field-wrap workout-entry-field">
-                  <div class="workout-entry-label">
-                    <label class="label" for="reps-input">Reps</label>
-                    <button class="effort-toggle" type="button" data-action="toggle-set-effort"
-                      aria-pressed="${state.rpe >= 9.5}" aria-label="Dernière répétition à la limite">À la limite</button>
-                  </div>
-                  <input
-                    id="reps-input"
-                    class="input input--reps"
-                    type="number"
-                    min="1"
-                    inputmode="numeric"
-                    placeholder="${active.targetLabel}"
-                    value="${state.repsInput}"
-                  />
-                </div>
-
-                <button
-                  id="validate-set-button"
-                  class="${getValidationButtonClass(advice)} validation-button--inline"
-                  data-action="validate-set"
-                  aria-label="${getValidationButtonLabel(advice)}"
-                  ${hasValidRepsInput() ? "" : "disabled"}
-                >
-                  ${renderValidationButtonContent(advice)}
-                </button>
+            <div class="focus-reps-panel">
+              <div class="focus-reps-head">
+                <label class="label" for="reps-input">Répétitions</label>
+                <span>Cible : ${escapeFocusText(active.targetLabel)}</span>
               </div>
-
-              ${renderRepQuickPicks()}
+              <div class="focus-reps-row">
+                <div class="focus-reps-stepper" role="group" aria-label="Ajuster les répétitions">
+                  <button type="button" data-action="decrease-reps" aria-label="Retirer une répétition"
+                    ${parseRepsInput() === 1 ? "disabled" : ""}>−</button>
+                  <input id="reps-input" class="input input--reps" type="number" min="1" inputmode="numeric"
+                    placeholder="${active.minReps}" value="${escapeFocusText(state.repsInput)}" />
+                  <button type="button" data-action="increase-reps" aria-label="Ajouter une répétition">+</button>
+                </div>
+                ${renderRepQuickPicks(active)}
+              </div>
             </div>
+
+            <button class="effort-toggle focus-effort-row" type="button" data-action="toggle-set-effort"
+              aria-pressed="${state.rpe >= 9.5}" aria-label="Dernière répétition à la limite">
+              <span>À la limite</span><span class="focus-effort-switch" aria-hidden="true"></span>
+            </button>
+            <button id="validate-set-button" class="${getValidationButtonClass(advice)} validation-button--inline"
+              data-action="validate-set" aria-label="${getValidationButtonLabel(advice)}"
+              ${hasValidRepsInput() ? "" : "disabled"}>
+              ${renderValidationButtonContent(advice)}
+            </button>
           `
           : ""
       }
