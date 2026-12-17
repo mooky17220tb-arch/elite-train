@@ -11898,31 +11898,37 @@ function renderFixedLoadProgress(active, settings) {
 }
 
 const EXERCISE_ART = {
-  "ecarte poulie": ["push", 0, "Pectoraux", "cable"],
-  "developpe couche": ["push", 1, "Pectoraux · Triceps · Épaules", "barbell"],
-  "incline halteres": ["incline", null, "Haut des pectoraux · Épaules · Triceps", "dumbbell"],
-  "developpe incline halteres": ["incline", null, "Haut des pectoraux · Épaules · Triceps", "dumbbell"],
-  "elevations laterales": ["push", 2, "Épaules", "dumbbell"],
-  "developpe epaules": ["push", 3, "Épaules · Triceps", "dumbbell"],
-  "triceps poulie": ["pull", 0, "Triceps", "cable"],
-  "pullover poulie": ["pull", 1, "Grands dorsaux", "cable"],
-  "tirage vertical": ["pull", 2, "Grands dorsaux · Biceps", "cable"],
-  "rowing haltere": ["pull", 3, "Grand dorsal · Milieu du dos", "dumbbell"],
-  "rowing poulie": ["mix", 0, "Milieu du dos · Biceps", "cable"],
-  "curl incline": ["mix", 1, "Biceps", "dumbbell"],
-  "curl poulie": ["mix", 2, "Biceps", "cable"],
-  "squat halteres": ["legs", 0, "Quadriceps · Fessiers", "dumbbell"],
-  "hip thrust": ["legs", 2, "Fessiers", "barbell"],
-  "tirage horizontal": ["mix", 0, "Milieu du dos · Biceps", "cable"],
+  "ecarte poulie": ["push", 0, "Pectoraux"],
+  "developpe couche": ["push", 1, "Pectoraux · Triceps · Épaules"],
+  "incline halteres": ["incline", null, "Haut des pectoraux · Épaules · Triceps"],
+  "developpe incline halteres": ["incline", null, "Haut des pectoraux · Épaules · Triceps"],
+  "elevations laterales": ["push", 2, "Épaules"],
+  "developpe epaules": ["push", 3, "Épaules · Triceps"],
+  "triceps poulie": ["pull", 0, "Triceps"],
+  "pullover poulie": ["pull", 1, "Grands dorsaux"],
+  "tirage vertical": ["pull", 2, "Grands dorsaux · Biceps"],
+  "rowing haltere": ["pull", 3, "Grand dorsal · Milieu du dos"],
+  "rowing poulie": ["mix", 0, "Milieu du dos · Biceps"],
+  "curl incline": ["mix", 1, "Biceps"],
+  "curl poulie": ["mix", 2, "Biceps"],
+  "squat halteres": ["legs", 0, "Quadriceps · Fessiers"],
+  "hip thrust": ["legs", 2, "Fessiers"],
+  "leg curl": ["mix", 3, "Ischio-jambiers"],
+  "fentes": ["legs", 1, "Quadriceps · Fessiers"],
+  "mollets": ["legs", 3, "Mollets"],
+  "oiseau": ["upper", 1, "Arrière des épaules"],
+  "curl bras": ["upper", 2, "Biceps"],
+  "triceps bras": ["upper", 3, "Triceps"],
+  "tirage horizontal": ["mix", 0, "Milieu du dos · Biceps"],
 };
 
-function getExerciseArt(active, equipment) {
+function getExerciseArt(active) {
   const name = String(active.exercise || "").trim().toLowerCase().normalize("NFD")
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
-  const art = Object.hasOwn(EXERCISE_ART, name) ? EXERCISE_ART[name] : null;
-  const profile = art?.[3];
-  if (!profile) return null;
-  return (profile === "cable" ? isFt2Equipment(equipment) : equipment.profile === profile) ? art : null;
+  // L’image représente le mouvement, pas le profil utilisé pour calculer la charge.
+  const key = /^developpe couche(?: a la)? (?:barre(?: libre| guidee)?|smith|ft2)$/.test(name)
+    ? "developpe couche" : name;
+  return Object.hasOwn(EXERCISE_ART, key) ? EXERCISE_ART[key] : null;
 }
 
 function renderExerciseArt(art) {
@@ -11939,7 +11945,7 @@ function renderWeightView(settings, active, last) {
   const equipment = getLoadEquipment(active);
   const ft2Pin = isFt2Equipment(equipment)
     ? getFt2Loads(equipment).find((option) => option.load === settings.load) : null;
-  const art = getExerciseArt(active, equipment);
+  const art = getExerciseArt(active);
   const adjust = isNumericLoad(settings.load);
   const loadLabel = adjust
     ? `<span class="weight-card__number">${settings.load.toLocaleString("fr-FR")}<span class="weight-card__unit"> kg</span></span>`
