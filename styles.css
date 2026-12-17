@@ -6803,3 +6803,19 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 .workout-shell--focus > .validation-button--inline:not(:disabled) .validation-button__badge {
   color:#182b21; border-color:#80b596; background:#fff4;
 }
+
+/* Read both levels of progress without making the Focus toolbar taller. */
+.focus-progress { display:grid; gap:4px; flex:1 1 0; min-width:0; padding-inline:2px; }
+.focus-progress__row { display:grid; gap:1px; min-width:0; }
+.focus-progress__caption {
+  display:flex; align-items:center; justify-content:space-between; gap:4px;
+  font:650 10px/13px system-ui,sans-serif; color:#b8c5bd; white-space:nowrap;
+}
+.focus-progress__caption strong { color:#f0f7f3; font-variant-numeric:tabular-nums; }
+.focus-progress__track { display:flex; gap:clamp(1px,.7vw,4px); min-width:0; }
+.focus-progress__step { flex:1 1 0; min-width:0; height:4px; border-radius:999px; background:#44504b; }
+.focus-progress__step.is-done { background:var(--accent-solid,#a4eac3); }
+.focus-progress__step.is-current {
+  background:#e9f4ed;
+  box-shadow:inset 0 0 0 1px var(--accent-solid,#a4eac3);
+}

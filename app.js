@@ -3834,17 +3834,50 @@ function getExercises() {
 
 function getWorkoutPosition(entries = getExercises(), index = state.currentIndex) {
   const active = entries[index];
-  if (!active) return { exerciseLabel: "", seriesLabel: "" };
-  const activation = isActivationEntry(active);
-  const phase = entries.map((entry, position) => ({ entry, position }))
-    .filter(({ entry }) => isActivationEntry(entry) === activation);
-  if (activation) return { exerciseLabel: "Echauffement",
-    seriesLabel: `Serie ${phase.findIndex((item) => item.position === index) + 1}/${phase.length}` };
+  if (!active) return null;
+  const warmingUp = isActivationEntry(active);
   const identity = (entry) => JSON.stringify([entry.exercise, entry.kind]);
-  const names = [...new Set(phase.map(({ entry }) => identity(entry)))];
-  const series = phase.filter(({ entry }) => identity(entry) === identity(active));
-  return { exerciseLabel: `Exercice ${names.indexOf(identity(active)) + 1}/${names.length}`,
-    seriesLabel: `Serie ${series.findIndex((item) => item.position === index) + 1}/${series.length}` };
+  const exerciseGroups = new Map();
+  const seriesIndices = [];
+
+  entries.forEach((entry, position) => {
+    const activation = isActivationEntry(entry);
+    const key = identity(entry);
+    if (!activation) {
+      if (!exerciseGroups.has(key)) exerciseGroups.set(key, []);
+      exerciseGroups.get(key).push(position);
+    }
+    if (warmingUp ? activation : !activation && key === identity(active)) seriesIndices.push(position);
+  });
+
+  const phaseOf = (indices) => indices.includes(index) ? "current"
+    : indices[indices.length - 1] < index ? "done" : "remaining";
+  return {
+    exercises: [...exerciseGroups.values()].map(phaseOf),
+    series: seriesIndices.map((position) => phaseOf([position])),
+    warmingUp,
+  };
+}
+
+function renderFocusProgress(position) {
+  if (!position) return "";
+  const row = (label, steps) => {
+    if (!steps.length) return "";
+    const completed = steps.filter((step) => step === "done").length;
+    const current = steps.indexOf("current") + 1;
+    const remaining = steps.length - completed - (current > 0 ? 1 : 0);
+    const spoken = `${label} : ${completed} terminé${completed === 1 ? "" : "s"}${current ? `, ${current} sur ${steps.length} en cours` : ""}, ${remaining} à venir`;
+    return `<div class="focus-progress__row" role="group" aria-label="${spoken}">
+      <div class="focus-progress__caption" aria-hidden="true"><span>${label}</span><strong>${current || completed}/${steps.length}</strong></div>
+      <div class="focus-progress__track" aria-hidden="true">
+        ${steps.map((step) => `<span class="focus-progress__step is-${step}"></span>`).join("")}
+      </div>
+    </div>`;
+  };
+  return `<div class="focus-progress" aria-label="Progression de la séance">
+    ${row("Exercices", position.exercises)}
+    ${row(position.warmingUp ? "Échauffement" : "Séries", position.series)}
+  </div>`;
 }
 
 function getActiveExercise() {
@@ -12216,7 +12249,7 @@ function renderWorkout() {
       <div class="focus-toolbar">
         <button type="button" class="focus-toolbar-button focus-toolbar-back" data-action="leave-workout-screen"
           aria-label="Retour à l’accueil" title="Retour à l’accueil">‹</button>
-        <span class="workout-shell__meta-chip workout-position"><span>${position.exerciseLabel}</span><span>${position.seriesLabel}</span></span>
+        ${renderFocusProgress(position)}
         ${hasLastSet ? `<button type="button" class="focus-toolbar-button" data-action="set-workout-section-filter"
           data-workout-section="${showLastSetSection ? "all" : "last"}"
           aria-label="${showLastSetSection ? "Revenir à la série en cours" : "Voir la dernière série"}"
