@@ -6769,7 +6769,7 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   .focus-reps-stepper { flex-basis:80px; }
 }
 @media (max-height:700px) {
-  .focus-exercise-figure { width:clamp(92px, 19dvh, 135px); }
+  .focus-exercise-figure { width:clamp(80px, calc(19dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 119px); }
   .workout-shell--focus .focus-exercise-panel { padding-block:8px; }
 }
 
@@ -6827,7 +6827,7 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
    Keep the compact layout unchanged on short viewports. */
 @media (min-height: 661px) {
   .workout-shell.workout-shell--focus {
-    gap: clamp(10px, calc(5.5dvh - 26px), 25px);
+    gap: clamp(8px, calc(5.5dvh - 29px), 22px);
     padding: clamp(12px, calc(3dvh - 13px), 21px);
   }
   .workout-shell--focus .focus-exercise-panel {
@@ -6840,18 +6840,18 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   .focus-progress { gap: clamp(4px, calc(3dvh - 17px), 10px); }
   .focus-progress__step { height: 5px; }
   .focus-exercise-figure {
-    --focus-art-size: clamp(125px, 21dvh, 147px);
-    width: calc(var(--focus-art-size) - env(safe-area-inset-bottom));
+    --focus-art-size: clamp(112px, 19dvh, 132px);
+    width: max(80px, calc(var(--focus-art-size) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   }
   /* Reserve space for set feedback and the extra load readout. */
   .focus-exercise-panel:has(.focus-exercise-last, .fixed-load-progress) .focus-exercise-figure {
-    width: max(102px, calc(var(--focus-art-size) - 30px - env(safe-area-inset-bottom)));
+    width: max(80px, calc(var(--focus-art-size) - 30px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   }
   .workout-shell--focus .focus-reps-head { margin-bottom: clamp(5px, calc(3dvh - 16px), 11px); }
 }
 
 @media (min-height: 701px) {
-  .focus-exercise-figure { --focus-art-size: clamp(162px, calc(43dvh - 163px), 304px); }
+  .focus-exercise-figure { --focus-art-size: clamp(139px, calc(43dvh - 185px), 282px); }
   .workout-shell--focus .focus-load-row { padding-top: clamp(6px, calc(5dvh - 29px), 20px); }
   .workout-shell--focus .focus-load-readout .weight-card__number {
     font-size: clamp(30px, calc(6dvh - 13px), 46px);
@@ -6863,4 +6863,33 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 @media (min-height: 851px) {
   .workout-shell--focus .focus-load-step { width: 52px; min-height: 52px; }
   .workout-shell--focus > .validation-button--inline { min-height: 60px; }
+}
+
+/* Keep the validation control clear of the browser and home indicator.
+   If a banner or a long exercise makes the screen tighter, scroll only the exercise card. */
+.app-shell--focus:has(#validate-set-button) {
+  display:flex;
+  flex-direction:column;
+  height:100dvh;
+  min-height:440px;
+  padding-bottom:calc(16px + env(safe-area-inset-bottom));
+}
+.app-shell--focus:has(#validate-set-button) > :is(.app-header, .update-banner) { flex:none; }
+.app-shell--focus:has(#validate-set-button) > .page {
+  display:flex;
+  flex:1;
+  flex-direction:column;
+  min-height:0;
+  padding-bottom:0;
+}
+.workout-shell--focus:has(> #validate-set-button) {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+}
+.workout-shell--focus:has(> #validate-set-button) > :not(.focus-exercise-panel, .equipment-panel) { flex:none; }
+.workout-shell--focus > :is(.focus-exercise-panel, .equipment-panel) {
+  flex:0 1 auto;
+  min-height:0;
+  overflow:auto;
 }
