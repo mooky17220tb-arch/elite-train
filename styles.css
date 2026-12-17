@@ -6797,14 +6797,14 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 }
 
 .workout-shell--focus > .validation-button--inline:not(:disabled) {
-  background:#b4e8ca; color:#14231b; border-color:#b4e8ca; box-shadow:none;
+  background:#194d37; color:#f1f8f3; border-color:#37775a; box-shadow:none;
 }
 .workout-shell--focus > .validation-button--inline .validation-button__row {
   display:flex; flex-flow:row-reverse wrap; justify-content:center; align-items:center; gap:4px 9px;
 }
 .workout-shell--focus > .validation-button--inline .validation-button__cta { font-size:14px; letter-spacing:0; }
 .workout-shell--focus > .validation-button--inline:not(:disabled) .validation-button__badge {
-  color:#182b21; border-color:#80b596; background:#fff4;
+  color:#f1f8f3; border-color:#245f45; background:#245f45;
 }
 
 /* Read both levels of progress without making the Focus toolbar taller. */
