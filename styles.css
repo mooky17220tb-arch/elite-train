@@ -6836,12 +6836,19 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   .focus-toolbar-button { min-height: 44px; }
   .focus-progress { gap: clamp(4px, calc(3dvh - 17px), 10px); }
   .focus-progress__step { height: 5px; }
-  .focus-exercise-figure { width: clamp(125px, 21dvh, 147px); }
+  .focus-exercise-figure {
+    --focus-art-size: clamp(125px, 21dvh, 147px);
+    width: calc(var(--focus-art-size) - env(safe-area-inset-bottom));
+  }
+  /* Reserve space for set feedback and the extra load readout. */
+  .focus-exercise-panel:has(.focus-exercise-last, .fixed-load-progress) .focus-exercise-figure {
+    width: max(102px, calc(var(--focus-art-size) - 30px - env(safe-area-inset-bottom)));
+  }
   .workout-shell--focus .focus-reps-head { margin-bottom: clamp(5px, calc(3dvh - 16px), 11px); }
 }
 
 @media (min-height: 701px) {
-  .focus-exercise-figure { width: clamp(162px, calc(43dvh - 163px), 304px); }
+  .focus-exercise-figure { --focus-art-size: clamp(162px, calc(43dvh - 163px), 304px); }
   .workout-shell--focus .focus-load-row { padding-top: clamp(6px, calc(5dvh - 29px), 20px); }
   .workout-shell--focus .focus-load-readout .weight-card__number {
     font-size: clamp(30px, calc(6dvh - 13px), 46px);
