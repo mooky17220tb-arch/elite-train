@@ -11533,34 +11533,59 @@ function renderDashboardMuscleLabels(muscles, theme) {
     : `<span class="day-button__meta">${escapeFocusText(formatDashboardMuscles(theme))}</span>`;
 }
 
+// Positions in the transparent 4 × 3 atlas derived from the Focus illustrations.
+const HOME_SESSION_TILE = Object.freeze({
+  chest: 0, back: 1, shoulders: 2, rearDelts: 3, biceps: 4,
+  triceps: 5, quads: 6, hamstrings: 7, glutes: 8, calves: 9,
+});
+
+const HOME_SESSION_CATEGORY = {
+  Push: "Séance de poussée",
+  Pull: "Séance de tirage",
+  Legs: "Bas du corps",
+  Upper: "Haut du corps",
+};
+
 function renderPremiumDayList() {
+  const days = getProgramDays();
   return `
     <section class="day-list">
-      ${getProgramDays()
-        .map((day) => {
-          const summary = getDaySummary(day);
-          const theme = getDayTheme(day);
-          const muscles = getDashboardSessionMuscles(day);
-
-          return `
-            <div class="workout-day-choice">
-            <button class="day-button" data-day="${day}" data-theme-day="${theme.accentDay}" aria-label="Démarrer ${escapeFocusText(day)}" aria-describedby="home-muscles-${getProgramDays().indexOf(day)}">
-              <div>
-                <div class="day-button__title">${escapeFocusText(day)}</div>
-                <span id="home-muscles-${getProgramDays().indexOf(day)}">${renderDashboardMuscleLabels(muscles, theme)}</span>
-                <div class="day-button__details">${summary.exerciseCount} exercices · ${summary.setCount} séries</div>
-              </div>
-              ${renderDashboardMuscleArt(muscles)}
-              <div class="day-button__arrow" aria-hidden="true">Démarrer ›</div>
+      ${days.map((day, index) => {
+        const summary = getDaySummary(day);
+        const theme = getDayTheme(day);
+        const muscles = [...getDashboardSessionMuscles(day)];
+        const featured = muscles.find((muscle) => Object.hasOwn(HOME_SESSION_TILE, muscle)) ?? muscles[0];
+        const primary = DASHBOARD_MUSCLE_NAMES[featured];
+        const secondary = [...new Set(muscles.map((id) => DASHBOARD_MUSCLE_NAMES[id]))].filter((label) => label !== primary);
+        const tile = HOME_SESSION_TILE[featured];
+        const art = tile === undefined ? "" : `<span class="session-card__art" aria-hidden="true">
+          <span class="session-card__figure" style="--art-x:${(tile % 4) * 100 / 3}%;--art-y:${Math.floor(tile / 4) * 50}%"></span>
+        </span>`;
+        const name = escapeFocusText(day);
+        const category = /full|corps entier/i.test(day) ? "Corps entier" : HOME_SESSION_CATEGORY[theme.accentDay];
+        const descriptionId = `home-muscles-${index}`;
+        return `
+          <div class="workout-day-choice">
+            <button type="button" class="day-button session-card${art ? " session-card--illustrated" : ""}" data-day="${name}"
+              data-theme-day="${theme.accentDay}" aria-label="Démarrer ${name}" aria-describedby="${descriptionId}">
+              <span class="session-card__copy">
+                <span class="session-card__category">${category}</span>
+                <span class="day-button__title">${name}</span>
+                <span class="session-card__targets" id="${descriptionId}">
+                  ${primary
+                    ? `<strong>${primary}</strong>${secondary.length ? ` <span>${secondary.join(" · ")}</span>` : ""}`
+                    : `<span>${escapeFocusText(formatDashboardMuscles(theme))}</span>`}
+                </span>
+                <span class="session-card__stats">${summary.exerciseCount} exercices · ${summary.setCount} séries</span>
+              </span>
+              ${art}
+              <span class="session-card__chevron" aria-hidden="true"></span>
             </button>
-            <button class="button button--ghost button--compact" data-action="edit-workout-day"
-              data-program-day="${day}" aria-label="Modifier la séance ${day}">Modifier</button>
-            </div>
-          `;
-        })
-        .join("")}
-    </section>
-  `;
+            <button type="button" class="button button--ghost button--compact" data-action="edit-workout-day"
+              data-program-day="${name}" aria-label="Modifier la séance ${name}">Modifier</button>
+          </div>`;
+      }).join("")}
+    </section>`;
 }
 
 function renderResumeCard() {
