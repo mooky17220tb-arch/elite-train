@@ -6819,3 +6819,38 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   background:#e9f4ed;
   box-shadow:inset 0 0 0 1px var(--accent-solid,#a4eac3);
 }
+
+/* Use spare height for readable spacing and a larger movement, not new controls.
+   Keep the compact layout unchanged on short viewports. */
+@media (min-height: 661px) {
+  .workout-shell.workout-shell--focus {
+    gap: clamp(10px, calc(5.5dvh - 26px), 25px);
+    padding: clamp(12px, calc(3dvh - 13px), 21px);
+  }
+  .workout-shell--focus .focus-exercise-panel {
+    padding-block: clamp(10px, calc(4dvh - 17px), 23px);
+  }
+  .workout-shell--focus .focus-reps-panel {
+    padding-block: clamp(8px, calc(3dvh - 14px), 16px);
+  }
+  .focus-toolbar-button { min-height: 44px; }
+  .focus-progress { gap: clamp(4px, calc(3dvh - 17px), 10px); }
+  .focus-progress__step { height: 5px; }
+  .focus-exercise-figure { width: clamp(125px, 21dvh, 147px); }
+  .workout-shell--focus .focus-reps-head { margin-bottom: clamp(5px, calc(3dvh - 16px), 11px); }
+}
+
+@media (min-height: 701px) {
+  .focus-exercise-figure { width: clamp(162px, calc(43dvh - 163px), 304px); }
+  .workout-shell--focus .focus-load-row { padding-top: clamp(6px, calc(5dvh - 29px), 20px); }
+  .workout-shell--focus .focus-load-readout .weight-card__number {
+    font-size: clamp(30px, calc(6dvh - 13px), 46px);
+  }
+  .workout-shell--focus .focus-exercise-muscles { font-size: 12px; }
+  .workout-shell--focus .focus-effort-row { min-height: clamp(44px, calc(5dvh + 8px), 56px); }
+}
+
+@media (min-height: 851px) {
+  .workout-shell--focus .focus-load-step { width: 52px; min-height: 52px; }
+  .workout-shell--focus > .validation-button--inline { min-height: 60px; }
+}
