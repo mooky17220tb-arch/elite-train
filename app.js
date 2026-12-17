@@ -1903,9 +1903,9 @@ function buildUpperPrimeA() {
     ...createStraightSets("Tirage vertical", "machine", 3, 8, 10, 58, "58 kg"),
     ...createStraightSets("Incline halteres", "dumbbell", 3, 8, 10, 28, "28 kg"),
     ...createStraightSets("Rowing poulie", "machine", 3, 8, 12, 45, "45 kg"),
-    ...createStraightSets("Elevations laterales", "isolation", 3, 15, 20, 7, "7 kg"),
-    ...createStraightSets("Curl incline", "dumbbell", 3, 10, 12, 12, "12 kg"),
-    ...createStraightSets("Triceps poulie", "isolation", 3, 10, 12, 25, "25 kg"),
+    ...createStraightSets("Elevations laterales", "isolation", 2, 15, 20, 7, "7 kg"),
+    ...createStraightSets("Curl incline", "dumbbell", 2, 10, 12, 12, "12 kg"),
+    ...createStraightSets("Triceps poulie", "isolation", 2, 10, 12, 25, "25 kg"),
   ];
 }
 
@@ -2414,21 +2414,21 @@ function getClassicProgramPlannerOptions(days = 4) {
         id: "full-body-3",
         title: "Full Body",
         split: "Recommande",
-        why: "Le meilleur ratio frequence, recuperation et simplicite sur 3 jours.",
+        why: "Trois séances corps entier, faciles à espacer dans la semaine.",
         days: ["Full A", "Full B", "Full C"],
       },
       {
         id: "upper-lower-full-3",
         title: "Upper / Lower / Full",
         split: "Alternative",
-        why: "Tres bon si tu veux un peu plus de focus haut / bas tout en gardant une seance complete.",
+        why: "Deux séances ciblées haut et bas, puis une séance corps entier.",
         days: ["Upper", "Lower", "Full"],
       },
       {
         id: "ppl-3",
         title: "Push Pull Legs",
         split: "Alternative",
-        why: "Moins optimal que le full body sur 3 jours, mais simple si tu aimes ce style.",
+        why: "Une séance poussée, une tirage et une jambes. Un groupe peut attendre la semaine suivante pour retrouver sa séance dédiée.",
         days: ["Push", "Pull", "Legs"],
       },
     ],
@@ -2437,21 +2437,21 @@ function getClassicProgramPlannerOptions(days = 4) {
         id: "upper-lower-4",
         title: "Upper / Lower",
         split: "Recommande",
-        why: "Le split le plus solide et le plus polyvalent sur 4 jours.",
+        why: "Deux séances haut et deux séances bas : tu peux les répartir en deux paires dans la semaine.",
         days: ["Upper A", "Lower A", "Upper B", "Lower B"],
       },
       {
         id: "full-body-4",
         title: "Full Body 4x",
         split: "Alternative",
-        why: "Super si tu veux toucher tout le corps souvent avec des seances plus courtes.",
+        why: "Tu travailles tout le corps quatre fois, avec des exercices qui changent selon la séance.",
         days: ["Full A", "Full B", "Full C", "Full D"],
       },
       {
         id: "ppl-upper-4",
         title: "PPL + Upper",
         split: "Alternative",
-        why: "Bon compromis si tu aimes deja Push Pull Legs mais veux un 4e bloc complet.",
+        why: "Trois séances poussée, tirage et jambes, puis une deuxième séance haut du corps.",
         days: ["Push", "Pull", "Legs", "Upper"],
       },
     ],
@@ -2460,21 +2460,21 @@ function getClassicProgramPlannerOptions(days = 4) {
         id: "ppl-upper-lower-5",
         title: "PPL + Upper / Lower",
         split: "Recommande",
-        why: "Excellent volume et bonne frequence pour l'hypertrophie sur 5 jours.",
+        why: "Un bloc poussée, tirage et jambes, puis une séance haut et une séance bas.",
         days: ["Push", "Pull", "Legs", "Upper", "Lower"],
       },
       {
         id: "ppl-upper-arms-5",
         title: "PPL + Upper + Arms",
         split: "Alternative",
-        why: "Tres bien si tu veux un rendu plus bodybuilding avec une vraie seance bras en fin de semaine.",
+        why: "Une séance bras dédiée s’ajoute à la séance haut du corps. Le bas a une seule séance dédiée.",
         days: ["Push", "Pull", "Legs", "Upper", "Arms"],
       },
       {
         id: "bro-split-5",
         title: "Bro Split",
         split: "Alternative",
-        why: "Le classique bodybuilding, plus fun si tu aimes un gros focus par groupe, mais moins fort sur la frequence.",
+        why: "Une séance dédiée à chaque groupe, avec des séances plus ciblées.",
         days: ["Chest", "Back", "Legs", "Shoulders", "Arms"],
       },
     ],
@@ -2483,21 +2483,21 @@ function getClassicProgramPlannerOptions(days = 4) {
         id: "ppl-x2-6",
         title: "Push Pull Legs x2",
         split: "Recommande",
-        why: "Le meilleur choix si tu recuperes bien et veux beaucoup de volume sur 6 jours.",
+        why: "Deux tours poussée, tirage et jambes. À choisir si six créneaux tiennent dans ta semaine.",
         days: ["Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B"],
       },
       {
         id: "arnold-6",
         title: "Arnold Split",
         split: "Alternative",
-        why: "Tres bon si tu aimes le style bodybuilding, avec plus de focus local qu'un PPL x2.",
+        why: "Pecs et dos ensemble, épaules et bras ensemble, puis jambes. Tu fais deux tours.",
         days: ["Chest Back A", "Shoulders Arms A", "Legs A", "Chest Back B", "Shoulders Arms B", "Legs B"],
       },
       {
         id: "upper-lower-x3-6",
         title: "Upper / Lower x3",
         split: "Alternative",
-        why: "Tres propre pour monter le volume sans perdre la logique haut / bas.",
+        why: "Trois séances haut et trois séances bas en alternance, avec des exercices différents.",
         days: ["Upper A", "Lower A", "Upper B", "Lower B", "Upper C", "Lower C"],
       },
     ],
@@ -2989,233 +2989,233 @@ function applyPlannerConstraintToTemplateProgram(program = {}, constraint = "sta
 
 function createProgramTemplate(templateId) {
   const templates = {
-    "full-body-3": {
+    "full-body-3": () => ({
       "Full A": buildFullBodyPrimeA(),
       "Full B": buildFullBodyPrimeB(),
       "Full C": buildFullBodyPrimeC(),
-    },
-    "upper-lower-full-3": {
+    }),
+    "upper-lower-full-3": () => ({
       Upper: buildUpperPrimeA(),
       Lower: buildLowerPrimeA(),
       Full: buildFullBodyPrimeC(),
-    },
-    "ppl-3": {
+    }),
+    "ppl-3": () => ({
       Push: buildPushA(),
       Pull: buildPullA(),
       Legs: buildLegsA(),
-    },
-    "upper-lower-4": {
+    }),
+    "upper-lower-4": () => ({
       "Upper A": buildUpperPrimeA(),
       "Lower A": buildLowerPrimeA(),
       "Upper B": buildUpperPrimeB(),
       "Lower B": buildLowerPrimeB(),
-    },
-    "full-body-4": {
+    }),
+    "full-body-4": () => ({
       "Full A": buildFullBodyPrimeA(),
       "Full B": buildFullBodyPrimeB(),
       "Full C": buildFullBodyPrimeC(),
       "Full D": buildFullBodyPrimeD(),
-    },
-    "ppl-upper-4": {
+    }),
+    "ppl-upper-4": () => ({
       Push: buildPushA(),
       Pull: buildPullA(),
       Legs: buildLegsA(),
       Upper: buildUpperB(),
-    },
-    "ppl-upper-lower-5": {
+    }),
+    "ppl-upper-lower-5": () => ({
       Push: buildPushPrimeA(),
       Pull: buildPullPrimeA(),
       Legs: buildLegsPrimeA(),
       Upper: buildUpperPrimeB(),
       Lower: buildLowerPrimeB(),
-    },
-    "ppl-upper-arms-5": {
+    }),
+    "ppl-upper-arms-5": () => ({
       Push: buildPushPrimeA(),
       Pull: buildPullPrimeA(),
       Legs: buildLegsPrimeA(),
       Upper: buildUpperPrimeA(),
       Arms: buildArmsPrimeDay(),
-    },
-    "bro-split-5": {
+    }),
+    "bro-split-5": () => ({
       Chest: buildChestPrimeDay(),
       Back: buildBackPrimeDay(),
       Legs: buildLegsPrimeA(),
       Shoulders: buildShouldersPrimeDay(),
       Arms: buildArmsPrimeDay(),
-    },
-    "ppl-x2-6": {
+    }),
+    "ppl-x2-6": () => ({
       "Push A": buildPushPrimeA(),
       "Pull A": buildPullPrimeA(),
       "Legs A": buildLegsPrimeA(),
       "Push B": buildPushPrimeB(),
       "Pull B": buildPullPrimeB(),
       "Legs B": buildLegsPrimeB(),
-    },
-    "arnold-6": {
+    }),
+    "arnold-6": () => ({
       "Chest Back A": buildChestBackPrimeA(),
       "Shoulders Arms A": buildShouldersArmsPrimeA(),
       "Legs A": buildLegsPrimeA(),
       "Chest Back B": buildChestBackPrimeB(),
       "Shoulders Arms B": buildShouldersArmsPrimeB(),
       "Legs B": buildLegsPrimeB(),
-    },
-    "upper-lower-x3-6": {
+    }),
+    "upper-lower-x3-6": () => ({
       "Upper A": buildUpperPrimeA(),
       "Lower A": buildLowerPrimeA(),
       "Upper B": buildUpperPrimeB(),
       "Lower B": buildLowerPrimeB(),
       "Upper C": buildUpperPrimeC(),
       "Lower C": buildLowerPrimeC(),
-    },
-    "weight-loss-3-standard": {
+    }),
+    "weight-loss-3-standard": () => ({
       "Full A": buildObjectiveFullA(),
       "Full B": buildObjectiveFullB(),
       "Full C": buildObjectiveFullC(),
-    },
-    "weight-loss-3-knee": {
+    }),
+    "weight-loss-3-knee": () => ({
       "Full A": buildKneeFriendlyFullA(),
       "Full B": buildKneeFriendlyFullB(),
       "Full C": buildKneeFriendlyFullC(),
-    },
-    "weight-loss-4-standard": {
+    }),
+    "weight-loss-4-standard": () => ({
       "Lower 1": buildObjectiveLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Lower 2": buildObjectiveLowerB(),
       "Upper 2": buildObjectiveUpperB(),
-    },
-    "weight-loss-4-knee": {
+    }),
+    "weight-loss-4-knee": () => ({
       "Lower 1": buildKneeFriendlyLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Lower 2": buildKneeFriendlyLowerB(),
       "Upper 2": buildObjectiveUpperB(),
-    },
-    "weight-loss-5-standard": {
+    }),
+    "weight-loss-5-standard": () => ({
       "Lower 1": buildObjectiveLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Full A": buildObjectiveFullA(),
       "Lower 2": buildObjectiveLowerB(),
       "Upper 2": buildObjectiveUpperB(),
-    },
-    "weight-loss-5-knee": {
+    }),
+    "weight-loss-5-knee": () => ({
       "Lower 1": buildKneeFriendlyLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Full A": buildKneeFriendlyFullA(),
       "Lower 2": buildKneeFriendlyLowerB(),
       "Upper 2": buildObjectiveUpperB(),
-    },
-    "toning-3-standard": {
+    }),
+    "toning-3-standard": () => ({
       "Lower 1": buildObjectiveLowerA(),
       Upper: buildObjectiveUpperA(),
       "Lower 2": buildObjectiveLowerB(),
-    },
-    "toning-3-knee": {
+    }),
+    "toning-3-knee": () => ({
       "Lower 1": buildKneeFriendlyLowerA(),
       Upper: buildObjectiveUpperA(),
       "Lower 2": buildKneeFriendlyLowerB(),
-    },
-    "toning-4-standard": {
+    }),
+    "toning-4-standard": () => ({
       "Lower 1": buildObjectiveLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Lower 2": buildObjectiveLowerB(),
       "Upper 2": buildObjectiveUpperB(),
-    },
-    "toning-4-knee": {
+    }),
+    "toning-4-knee": () => ({
       "Lower 1": buildKneeFriendlyLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Lower 2": buildKneeFriendlyLowerB(),
       "Upper 2": buildObjectiveUpperB(),
-    },
-    "toning-5-standard": {
+    }),
+    "toning-5-standard": () => ({
       "Lower 1": buildObjectiveLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Lower 2": buildObjectiveLowerB(),
       "Upper 2": buildObjectiveUpperB(),
       Glutes: buildObjectiveGlutesFinish(),
-    },
-    "toning-5-knee": {
+    }),
+    "toning-5-knee": () => ({
       "Lower 1": buildKneeFriendlyLowerA(),
       "Upper 1": buildObjectiveUpperA(),
       "Lower 2": buildKneeFriendlyLowerB(),
       "Upper 2": buildObjectiveUpperB(),
       Glutes: buildObjectiveGlutesFinish(),
-    },
-    "muscle-gain-3-standard": {
+    }),
+    "muscle-gain-3-standard": () => ({
       "Full A": buildMuscleFullA(),
       "Full B": buildMuscleFullB(),
       "Full C": buildMuscleFullC(),
-    },
-    "muscle-gain-3-knee": {
+    }),
+    "muscle-gain-3-knee": () => ({
       "Full A": buildKneeFriendlyFullA(),
       "Full B": buildKneeFriendlyFullB(),
       "Full C": buildKneeFriendlyFullC(),
-    },
-    "muscle-gain-4-standard": {
+    }),
+    "muscle-gain-4-standard": () => ({
       "Upper A": buildUpperPrimeA(),
       "Lower A": buildLowerPrimeA(),
       "Upper B": buildUpperPrimeB(),
       "Lower B": buildLowerPrimeB(),
-    },
-    "muscle-gain-4-knee": {
+    }),
+    "muscle-gain-4-knee": () => ({
       "Upper A": buildUpperPrimeA(),
       "Lower A": buildKneeFriendlyLowerA(),
       "Upper B": buildUpperPrimeB(),
       "Lower B": buildKneeFriendlyLowerB(),
-    },
-    "muscle-gain-5-standard": {
+    }),
+    "muscle-gain-5-standard": () => ({
       Push: buildPushPrimeA(),
       Pull: buildPullPrimeA(),
       Legs: buildLegsPrimeA(),
       Upper: buildUpperPrimeA(),
       Arms: buildArmsPrimeDay(),
-    },
-    "muscle-gain-5-knee": {
+    }),
+    "muscle-gain-5-knee": () => ({
       Push: buildPushPrimeA(),
       Pull: buildPullPrimeA(),
       Legs: buildKneeFriendlyLowerA(),
       Upper: buildUpperPrimeA(),
       Arms: buildArmsPrimeDay(),
-    },
-    "wellbeing-3-standard": {
+    }),
+    "wellbeing-3-standard": () => ({
       "Full A": buildWellbeingFullA(),
       "Full B": buildWellbeingFullB(),
       "Full C": buildWellbeingFullC(),
-    },
-    "wellbeing-3-knee": {
+    }),
+    "wellbeing-3-knee": () => ({
       "Full A": buildKneeFriendlyFullA(),
       "Full B": buildKneeFriendlyFullB(),
       "Full C": buildKneeFriendlyFullC(),
-    },
-    "wellbeing-4-standard": {
+    }),
+    "wellbeing-4-standard": () => ({
       "Upper A": buildWellbeingUpperA(),
       "Lower A": buildWellbeingLowerA(),
       "Full A": buildWellbeingFullA(),
       "Full B": buildWellbeingFullB(),
-    },
-    "wellbeing-4-knee": {
+    }),
+    "wellbeing-4-knee": () => ({
       "Upper A": buildWellbeingUpperA(),
       "Lower A": buildKneeFriendlyLowerA(),
       "Full A": buildKneeFriendlyFullA(),
       "Full B": buildKneeFriendlyFullB(),
-    },
-    "wellbeing-5-standard": {
+    }),
+    "wellbeing-5-standard": () => ({
       "Upper A": buildWellbeingUpperA(),
       "Lower A": buildWellbeingLowerA(),
       "Full A": buildWellbeingFullA(),
       "Upper B": buildWellbeingUpperB(),
       "Lower B": buildWellbeingLowerB(),
-    },
-    "wellbeing-5-knee": {
+    }),
+    "wellbeing-5-knee": () => ({
       "Upper A": buildWellbeingUpperA(),
       "Lower A": buildKneeFriendlyLowerA(),
       "Full A": buildKneeFriendlyFullA(),
       "Upper B": buildWellbeingUpperB(),
       "Lower B": buildKneeFriendlyLowerB(),
-    },
+    }),
   };
 
   const directTemplate = templates[templateId];
   if (directTemplate) {
-    return finalizeTemplateProgram(directTemplate);
+    return finalizeTemplateProgram(directTemplate());
   }
 
   const objectiveGoal = getObjectiveGoalFromTemplateId(templateId);
@@ -3228,7 +3228,7 @@ function createProgramTemplate(templateId) {
     const suffix = getProgramPlannerConstraintVariant(matchedConstraint).suffix;
     const baseTemplate = templates[String(templateId).replace(`-${suffix}`, "-standard")];
     if (baseTemplate) {
-      return applyPlannerConstraintToTemplateProgram(baseTemplate, matchedConstraint);
+      return applyPlannerConstraintToTemplateProgram(baseTemplate(), matchedConstraint);
     }
   }
 
@@ -3279,6 +3279,19 @@ function getActiveProgramDisplay() {
   const title = sanitizePlainText(state.programTemplateTitle, fallbackMeta.title);
   const dayCount = getProgramDays().length;
   return `${title} - ${dayCount} jours`;
+}
+
+function getSessionOverview(entries = []) {
+  const working = entries.filter((entry) => !isActivationEntry(entry));
+  const activationCount = entries.length - working.length;
+  const exerciseCount = new Set(working.map((entry) => entry.exercise)).size;
+  if (!working.length) return { exerciseCount, workSets: 0, activationCount, duration: "" };
+  const rests = entries.slice(0, -1).reduce((total, entry) => total + Math.max(0, Number(entry.rest) || 0), 0);
+  const transitions = entries.slice(1).filter((entry, index) => entry.exercise !== entries[index].exercise).length;
+  // A range accounts for set execution, equipment changes and warm-up not logged in the plan.
+  const low = Math.max(5, Math.floor((rests + entries.length * 25 + transitions * 30 + 180) / 300) * 5);
+  const high = Math.max(low + 5, Math.ceil((rests + entries.length * 45 + transitions * 60 + 300) / 300) * 5);
+  return { exerciseCount, workSets: working.length, activationCount, duration: `${low}–${high} min` };
 }
 
 function summarizeTemplateDayEntries(entries = []) {
@@ -4482,9 +4495,9 @@ function renderProgramTemplatePreviewOverlay() {
   const template = getProgramTemplateById(state.programTemplatePreviewId);
   if (!template) return "";
 
-  const previewProgram = createProgramTemplate(template.id);
   const workoutInProgress = hasWorkoutInProgress();
   const alreadyActive = state.programTemplateId === template.id;
+  const previewProgram = alreadyActive ? state.program : createProgramTemplate(template.id);
   const accentDay = getDayTheme(template.days[0]).accentDay;
   const goalMeta = template.goal ? getProgramPlannerGoalMeta(template.goal) : null;
   const constraintMeta = template.constraint ? getProgramPlannerConstraintMeta(template.constraint) : null;
@@ -4510,7 +4523,7 @@ function renderProgramTemplatePreviewOverlay() {
           <div class="template-preview__intro">
             <div class="template-preview__eyebrow">
               ${[
-                template.split,
+                template.split === "Recommande" ? "Recommandé" : template.split,
                 goalMeta?.title || "",
                 constraintMeta?.shortLabel || "",
                 formatProgramRhythm(availablePreviewDays.length),
@@ -4527,7 +4540,7 @@ function renderProgramTemplatePreviewOverlay() {
             <ol class="template-preview__sequence">
               ${availablePreviewDays.map((day) => `<li>${escapeFocusText(day)}</li>`).join("")}
             </ol>
-            <span class="muted">Pas de jour imposé : tu choisis quand les faire.</span>
+            <span class="muted">Aucun jour imposé.</span>
           </div>
           <p class="program-hint">${alreadyActive ? "C’est déjà ton programme actif." : "Si tu confirmes, ce programme remplace tes séances prévues. Tes anciennes séances restent dans l’historique."}</p>
           ${!alreadyActive && workoutInProgress ? '<p class="template-preview__warning">Termine ta séance en cours avant de changer de programme.</p>' : ""}
@@ -4542,10 +4555,10 @@ function renderProgramTemplatePreviewOverlay() {
                         <button
                           class="history-filter-chip ${activePreviewDay === day ? "is-active" : ""}"
                           data-action="set-program-preview-day"
-                          data-preview-day="${day}"
+                          data-preview-day="${escapeFocusText(day)}"
                           aria-pressed="${activePreviewDay === day ? "true" : "false"}"
                         >
-                          ${day}
+                          ${escapeFocusText(day)}
                         </button>
                       `
                     )
@@ -4559,22 +4572,27 @@ function renderProgramTemplatePreviewOverlay() {
             ${Object.entries(previewProgram)
               .filter(([day]) => !activePreviewDay || day === activePreviewDay)
               .map(([day, entries]) => {
-                const exerciseSummary = summarizeTemplateDayEntries(entries);
+                const exerciseSummary = summarizeTemplateDayEntries(entries.filter((entry) => !isActivationEntry(entry)));
+                const overview = getSessionOverview(entries);
 
                 return `
                   <section class="template-preview__day" data-accent-day="${getDayTheme(day).accentDay}">
                     <div class="template-preview__day-head">
-                      <div class="template-preview__day-title">${day}</div>
-                      <div class="template-preview__day-meta">${exerciseSummary.length} exos - ${entries.length} series</div>
+                      <div class="template-preview__day-title">${escapeFocusText(day)}</div>
+                      ${overview.duration ? `<span class="session-duration">${overview.duration} estimées</span>` : ""}
                     </div>
+                    <p class="template-preview__day-meta">
+                      ${overview.exerciseCount} exercice${overview.exerciseCount === 1 ? "" : "s"} · ${overview.workSets} série${overview.workSets === 1 ? "" : "s"} de travail
+                      ${overview.activationCount ? ` · ${overview.activationCount} série${overview.activationCount === 1 ? "" : "s"} d’activation` : ""}
+                    </p>
 
                     <ul class="template-preview__exercise-list">
                       ${exerciseSummary
                         .map(
                           (item) => `
                             <li class="template-preview__exercise">
-                              <span class="template-preview__exercise-name">${item.exercise}</span>
-                              <span class="template-preview__exercise-meta">${item.meta}</span>
+                              <span class="template-preview__exercise-name">${escapeFocusText(item.exercise)}</span>
+                              <span class="template-preview__exercise-meta">${escapeFocusText(item.meta)}</span>
                             </li>
                           `
                         )
@@ -9286,9 +9304,6 @@ function renderProgramPlanner() {
     selectedGoal.id,
     state.programPlannerConstraint
   );
-  const plannerHint = isClassicProgramPlannerGoal(selectedGoal.id)
-    ? "Choisis ton nombre de jours, puis on te propose le split le plus logique avec deux alternatives deja pretes."
-    : "Choisis l'objectif, puis le nombre de jours et enfin l'option articulaire si besoin. On te propose un recommande clair et deux alternatives.";
 
   return `
     <article class="surface surface-pad stack-md program-planner">
@@ -9307,7 +9322,7 @@ function renderProgramPlanner() {
         ${availableDays
           .map(
             (days) => `
-              <button class="program-day-tab ${selectedDays === days ? "is-active" : ""}" data-action="set-program-planner-days" data-program-days="${days}">
+              <button class="program-day-tab ${selectedDays === days ? "is-active" : ""}" data-action="set-program-planner-days" data-program-days="${days}" aria-pressed="${selectedDays === days}">
                 ${days} jours
               </button>
             `
@@ -9363,12 +9378,12 @@ function renderProgramPlanner() {
       <div class="template-list">
         ${templates
           .map((template) => `
-            <article class="surface surface--soft surface-pad template-card" data-accent-day="${getDayTheme(template.days[0]).accentDay}">
+            <article class="surface surface--soft surface-pad template-card ${template.split === "Recommande" ? "template-card--recommended" : ""}" data-accent-day="${getDayTheme(template.days[0]).accentDay}">
               <div class="template-card__head">
                 <div class="stack-sm">
                   <div class="template-card__eyebrow">
                     ${[
-                      template.split,
+                      formatProgramRhythm(template.days.length),
                       template.goal ? getProgramPlannerGoalMeta(template.goal).title : "",
                       template.constraint && template.constraint !== "standard"
                         ? getProgramPlannerConstraintMeta(template.constraint).shortLabel
@@ -10330,7 +10345,10 @@ function renderPlanHub() {
         <div>
           <div class="label">Programme en cours</div>
           <h2 class="section-title dashboard-section-head__title">${escapeFocusText(programName)}</h2>
-          <p class="muted">${formatProgramRhythm(days.length)} · ${days.map(escapeFocusText).join(" → ")}</p>
+          <p class="muted">${formatProgramRhythm(days.length)}</p>
+          <ol class="plan-current-program__days" aria-label="Ordre de tes séances">
+            ${days.map((day) => `<li>${escapeFocusText(day)}</li>`).join("")}
+          </ol>
         </div>
         <button type="button" class="button button--primary" data-action="open-plan-section" data-plan-section="planner">Changer de programme</button>
       </article>
@@ -11811,19 +11829,19 @@ function renderPremiumDashboard() {
   const recentSets = getRecentSets();
   const resume = getSmartResumeData();
   const heroDay = resume?.day || state.day;
-  const heroSummary = getDaySummary(heroDay);
+  const heroSummary = getSessionOverview(state.program[heroDay]);
   const heroTheme = getDayTheme(heroDay);
   const heroMuscles = getDashboardSessionMuscles(heroDay);
   const heroActionLabel = resume?.mode === "active"
     ? (state.workoutFinished ? "Reprendre pour enregistrer" : "Reprendre ma séance")
-    : "Démarrer ma prochaine séance";
+    : "Démarrer la séance";
   const heroActionAttrs = resume?.mode === "active"
     ? `data-action="resume-workout"`
     : `data-day="${heroDay}"`;
   const heroBadge = resume?.mode === "active" ? "Séance en cours" : "Prochaine séance";
   const heroCopy = resume?.mode === "active"
     ? (state.workoutFinished ? "Tes séries sont prêtes à être enregistrées." : "Reprends là où tu t’es arrêté.")
-    : `${heroSummary.exerciseCount} exercices · ${heroSummary.setCount} séries`;
+    : `${heroSummary.exerciseCount} exercices · ${heroSummary.workSets} séries de travail`;
   const activeProgramDisplay = getActiveProgramDisplay();
 
   return `
@@ -11836,6 +11854,8 @@ function renderPremiumDashboard() {
               <h2 class="dashboard-hero__title">${escapeFocusText(heroDay)}</h2>
               ${renderDashboardMuscleLabels(heroMuscles, heroTheme)}
               <p class="dashboard-hero__text">${heroCopy}</p>
+              ${resume?.mode !== "active" && heroSummary.duration
+                ? `<span class="session-duration">${heroSummary.duration} estimées</span>` : ""}
             </div>
             ${renderDashboardMuscleArt(heroMuscles)}
           </div>
@@ -11843,18 +11863,6 @@ function renderPremiumDashboard() {
           <button class="button button--primary dashboard-hero__start" ${heroActionAttrs}>
             ${heroActionLabel}
           </button>
-
-          <div class="dashboard-hero__actions">
-            <button class="button button--ghost" data-action="edit-workout-day" data-program-day="${heroDay}">
-              Modifier la séance ${escapeFocusText(heroDay)}
-            </button>
-            <button class="button button--ghost" data-action="choose-program">
-              Changer de programme
-            </button>
-            <button class="button button--ghost dashboard-hero__history" data-action="open-history-section" data-history-section="all">
-              Mes progrès
-            </button>
-          </div>
 
           <div class="dashboard-hero__foot">
             <p class="dashboard-hero__active-program">Programme actif : <span>${escapeFocusText(activeProgramDisplay)}</span></p>
@@ -11867,6 +11875,14 @@ function renderPremiumDashboard() {
         </div>
       </article>
 
+      <div class="home-shortcuts" aria-label="Raccourcis">
+        <button class="home-shortcut" data-action="choose-program">
+          <span>Plan</span><strong>Changer de programme</strong><span aria-hidden="true">›</span>
+        </button>
+        <button class="home-shortcut" data-action="open-history-section" data-history-section="all">
+          <span>Historique</span><strong>Mes progrès</strong><span aria-hidden="true">›</span>
+        </button>
+      </div>
       ${getInstallHintHtml()}
       ${renderWeeklyPlanner()}
       ${renderDashboardProgressOverview(heroDay)}

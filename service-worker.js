@@ -1,9 +1,9 @@
 const CACHE_PREFIX = `elite-train-iphone:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}v136`;
+const CACHE_NAME = `${CACHE_PREFIX}v137`;
 const APP_ASSETS = [
-  "./", "./index.html", "./index.html?v=136",
-  "./styles.css?v=136", "./app.js?v=136",
-  "./manifest.webmanifest?v=136", "./nutrition.css?v=136", "./nutrition.js?v=136", "./ciqual.js?v=136", "./icon.svg?v=136",
+  "./", "./index.html", "./index.html?v=137",
+  "./styles.css?v=137", "./app.js?v=137",
+  "./manifest.webmanifest?v=137", "./nutrition.css?v=137", "./nutrition.js?v=137", "./ciqual.js?v=137", "./icon.svg?v=137",
   "./assets/push-card.svg", "./assets/pull-card.svg",
   "./assets/legs-card.svg", "./assets/upper-card.svg",
   "./assets/exercise-incline.png", "./assets/exercise-push.png", "./assets/exercise-pull.png",
@@ -37,10 +37,10 @@ self.addEventListener("fetch", (event) => {
       try {
         const response = await fetch(event.request);
         if (response.ok) return response;
-        const fallback = await cache.match("./index.html?v=136");
+        const fallback = await cache.match("./index.html?v=137");
         return fallback || response;
       } catch (_) {
-        return (await cache.match("./index.html?v=136")) || Response.error();
+        return (await cache.match("./index.html?v=137")) || Response.error();
       }
     }
     const cached = await cache.match(event.request);

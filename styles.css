@@ -6347,3 +6347,138 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 .plan-current-program p { margin: .45rem 0 0; overflow-wrap: anywhere; }
 .plan-current-program .button { width: 100%; }
 .template-preview__sequence { margin: .45rem 0 .6rem; padding-inline-start: 1.4rem; }
+
+/* Training home and plan share one visual hierarchy. The Focus view is unchanged. */
+.dashboard-hero--quiet {
+  border-radius: 27px;
+  background:
+    radial-gradient(ellipse at 92% 5%, rgba(var(--home-card-tint), .26), transparent 58%),
+    linear-gradient(140deg, #121a17, #101412 64%);
+}
+.dashboard-hero--quiet .dashboard-hero__intro { min-height: 112px; }
+.dashboard-hero--quiet .dashboard-hero__eyebrow {
+  color: #d3e2d9;
+  font-size: 11px;
+  font-weight: 780;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.dashboard-hero--quiet .dashboard-hero__start { min-height: 50px; border-radius: 15px; }
+.session-duration {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(224, 240, 231, .07);
+  border: 1px solid rgba(224, 240, 231, .14);
+  color: #dceae3;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.home-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.home-shortcut {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: 4px 5px;
+  min-height: 66px;
+  padding: 10px 12px;
+  text-align: left;
+  border: 1px solid #34423a;
+  border-radius: 15px;
+  color: #e7eee9;
+  background: linear-gradient(138deg, #1a231e, #131916);
+  cursor: pointer;
+}
+.home-shortcut > span:first-child {
+  grid-column: 1;
+  color: #b6c7bd;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+.home-shortcut > strong { grid-column: 1; font-size: 13px; line-height: 1.2; }
+.home-shortcut > span:last-child { grid-column: 2; grid-row: 1 / span 2; color: #8eddb7; font-size: 21px; }
+.home-shortcut:focus-visible,
+.program-planner button:focus-visible,
+.template-preview-sheet button:focus-visible,
+.plan-current-program button:focus-visible {
+  outline: 2px solid #a2edc8;
+  outline-offset: 3px;
+}
+.plan-current-program {
+  border-color: #3a5547;
+  background: radial-gradient(ellipse at 90% 0, #243a30, transparent 70%), #151d19;
+}
+.plan-current-program__days {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  counter-reset: plan-day;
+}
+.plan-current-program__days > li {
+  counter-increment: plan-day;
+  display: inline-flex;
+  align-items: baseline;
+  padding: 6px 9px;
+  gap: .45em;
+  border-radius: 9px;
+  color: #e7f2eb;
+  background: #101914;
+  border: 1px solid #344b3f;
+  font-size: 12px;
+}
+.plan-current-program__days > li::before {
+  content: counter(plan-day, decimal-leading-zero);
+  color: #91dabb;
+  font-variant-numeric: tabular-nums;
+}
+.program-planner .program-day-tab { min-width: 0; min-height: 44px; }
+.program-planner .template-card--recommended {
+  background: linear-gradient(144deg, #1b2c24, #141c18 65%);
+  border-color: #46735c;
+}
+.program-planner .template-card__head { align-items: flex-start; }
+.program-planner .template-card__title { text-wrap: balance; }
+.template-preview__day-head { flex-wrap: wrap; }
+.template-preview__day-meta { line-height: 1.45; }
+@media (max-width: 360px) {
+  .dashboard-hero--quiet .dashboard-hero__intro { align-items: start; gap: 6px; }
+  .dashboard-hero--quiet .home-muscle-art { gap: 3px; }
+  .dashboard-hero--quiet .home-muscle-art .target-muscle-thumb { width: 40px; }
+  .home-shortcut { padding-inline: 8px; }
+}
+.template-preview__sequence {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  counter-reset: preview-day;
+}
+.template-preview__sequence > li {
+  counter-increment: preview-day;
+  padding: 4px 7px;
+  border: 1px solid #3b4e43;
+  border-radius: 7px;
+  color: #e4eee8;
+  font-size: 12px;
+}
+.template-preview__sequence > li::before {
+  content: counter(preview-day) ". ";
+  color: #9cdbc0;
+}
+@media (max-width: 360px) {
+  .dashboard-hero--quiet .dashboard-hero__content { gap: 12px; }
+  .dashboard-hero--quiet .dashboard-hero__title { font-size: clamp(29px, 10.5vw, 36px); }
+  .dashboard-hero--quiet .dashboard-hero__stats dt { font-size: 10px; }
+}
