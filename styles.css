@@ -6500,16 +6500,19 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   box-shadow: 0 8px 18px rgba(0, 0, 0, .15);
   isolation: isolate;
 }
+.session-hero[data-theme-day="Push"],
 .workout-day-choice .session-card[data-theme-day="Push"] {
   --session-ink: #ff9a83;
   --session-glow: #41251f;
   --session-art-hue: -145deg;
 }
+.session-hero[data-theme-day="Pull"],
 .workout-day-choice .session-card[data-theme-day="Pull"] {
   --session-ink: #8bd5ff;
   --session-glow: #163247;
   --session-art-hue: 67deg;
 }
+.session-hero[data-theme-day="Legs"],
 .workout-day-choice .session-card[data-theme-day="Legs"] {
   --session-ink: #f9d27f;
   --session-glow: #3a2c15;
@@ -6565,7 +6568,7 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   transform: translateY(-2px);
 }
 .session-card__stats { color: #aebbbe; font-size: 11px; line-height: 1.35; }
-.session-card .session-card__art {
+:is(.session-card, .session-hero) .session-card__art {
   position: absolute;
   right: 24px;
   top: 50%;
@@ -6628,4 +6631,37 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 .workout-day-choice:has(.session-card) > [data-action="edit-workout-day"]:hover {
   color: #f2f6f7;
   border-color: #3a4745;
+}
+
+/* The featured session and the list share their anatomy and palette. */
+.session-hero {
+  --session-ink: #a4eac3;
+  --session-glow: #223b31;
+  --session-art-hue: 0deg;
+}
+.dashboard-hero.session-hero {
+  --session-art-width: clamp(110px, 42%, 190px);
+  border-radius: 20px;
+  border-color: #363e3e;
+  background: radial-gradient(ellipse at 82% 24%, var(--session-glow), transparent 68%), #121719;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .15);
+  isolation: isolate;
+}
+/* Defaults below the per-session attribute rules in specificity. */
+.dashboard-hero.session-hero .dashboard-hero__intro {
+  position: relative;
+  min-height: 158px;
+  align-items: center;
+}
+.dashboard-hero.session-hero .dashboard-hero__copy {
+  position: relative;
+  z-index: 2;
+}
+.dashboard-hero.session-hero .session-hero__intro--illustrated .dashboard-hero__copy { max-width: 57%; }
+.dashboard-hero.session-hero .session-card__art { right: 0; max-width: 43%; }
+.dashboard-hero.session-hero .dashboard-hero__title { overflow-wrap: anywhere; }
+.dashboard-hero.session-hero .dashboard-hero__eyebrow { color: #b6c0c3; }
+@media (max-width: 360px) {
+  .dashboard-hero.session-hero .session-hero__intro--illustrated .dashboard-hero__copy { max-width: 56%; }
+  .dashboard-hero.session-hero .session-card__art { max-width: 42%; }
 }

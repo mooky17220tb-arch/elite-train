@@ -11506,33 +11506,6 @@ function getDashboardSessionMuscles(day) {
   return muscles;
 }
 
-// Pick a couple of representative images from the same artwork used in Focus.
-const HOME_MUSCLE_ART = {
-  chest: "Incline halteres",
-  back: "Rowing haltere",
-  shoulders: "Elevations laterales",
-  rearDelts: "Oiseau",
-  biceps: "Curl incline",
-  triceps: "Triceps poulie",
-  quads: "Squat halteres",
-  hamstrings: "Leg curl",
-  glutes: "Hip thrust",
-  calves: "Mollets",
-};
-
-function renderDashboardMuscleArt(muscles) {
-  const tiles = [...muscles].map((id) => getExerciseArt(HOME_MUSCLE_ART[id])).filter(Boolean).slice(0, 2);
-  if (!tiles.length) return "";
-  return `<span class="home-muscle-art" aria-hidden="true">${tiles.map(renderExerciseArt).join("")}</span>`;
-}
-
-function renderDashboardMuscleLabels(muscles, theme) {
-  const labels = [...new Set([...muscles].map((id) => DASHBOARD_MUSCLE_NAMES[id]))];
-  return labels.length
-    ? `<span class="session-muscle-labels" aria-label="Muscles principaux : ${labels.join(", ")}">${labels.map((label) => `<span>${label}</span>`).join("")}</span>`
-    : `<span class="day-button__meta">${escapeFocusText(formatDashboardMuscles(theme))}</span>`;
-}
-
 // Positions in the transparent 4 × 3 atlas derived from the Focus illustrations.
 const HOME_SESSION_TILE = Object.freeze({
   chest: 0, back: 1, shoulders: 2, rearDelts: 3, biceps: 4,
@@ -11546,6 +11519,21 @@ const HOME_SESSION_CATEGORY = {
   Upper: "Haut du corps",
 };
 
+function getHomeSessionVisual(day, theme) {
+  const muscles = [...getDashboardSessionMuscles(day)];
+  const featured = muscles.find((muscle) => Object.hasOwn(HOME_SESSION_TILE, muscle)) ?? muscles[0];
+  const primary = DASHBOARD_MUSCLE_NAMES[featured];
+  const secondary = [...new Set(muscles.map((id) => DASHBOARD_MUSCLE_NAMES[id]))].filter((label) => label !== primary);
+  const tile = HOME_SESSION_TILE[featured];
+  const art = tile === undefined ? "" : `<span class="session-card__art" aria-hidden="true">
+    <span class="session-card__figure" style="--art-x:${(tile % 4) * 100 / 3}%;--art-y:${Math.floor(tile / 4) * 50}%"></span>
+  </span>`;
+  const targets = primary
+    ? `<strong>${primary}</strong>${secondary.length ? ` <span>${secondary.join(" · ")}</span>` : ""}`
+    : `<span>${escapeFocusText(formatDashboardMuscles(theme))}</span>`;
+  return {art, targets};
+}
+
 function renderPremiumDayList() {
   const days = getProgramDays();
   return `
@@ -11553,14 +11541,7 @@ function renderPremiumDayList() {
       ${days.map((day, index) => {
         const summary = getDaySummary(day);
         const theme = getDayTheme(day);
-        const muscles = [...getDashboardSessionMuscles(day)];
-        const featured = muscles.find((muscle) => Object.hasOwn(HOME_SESSION_TILE, muscle)) ?? muscles[0];
-        const primary = DASHBOARD_MUSCLE_NAMES[featured];
-        const secondary = [...new Set(muscles.map((id) => DASHBOARD_MUSCLE_NAMES[id]))].filter((label) => label !== primary);
-        const tile = HOME_SESSION_TILE[featured];
-        const art = tile === undefined ? "" : `<span class="session-card__art" aria-hidden="true">
-          <span class="session-card__figure" style="--art-x:${(tile % 4) * 100 / 3}%;--art-y:${Math.floor(tile / 4) * 50}%"></span>
-        </span>`;
+        const {art, targets} = getHomeSessionVisual(day, theme);
         const name = escapeFocusText(day);
         const category = /full|corps entier/i.test(day) ? "Corps entier" : HOME_SESSION_CATEGORY[theme.accentDay];
         const descriptionId = `home-muscles-${index}`;
@@ -11571,11 +11552,7 @@ function renderPremiumDayList() {
               <span class="session-card__copy">
                 <span class="session-card__category">${category}</span>
                 <span class="day-button__title">${name}</span>
-                <span class="session-card__targets" id="${descriptionId}">
-                  ${primary
-                    ? `<strong>${primary}</strong>${secondary.length ? ` <span>${secondary.join(" · ")}</span>` : ""}`
-                    : `<span>${escapeFocusText(formatDashboardMuscles(theme))}</span>`}
-                </span>
+                <span class="session-card__targets" id="${descriptionId}">${targets}</span>
                 <span class="session-card__stats">${summary.exerciseCount} exercices · ${summary.setCount} séries</span>
               </span>
               ${art}
@@ -11856,13 +11833,13 @@ function renderPremiumDashboard() {
   const heroDay = resume?.day || state.day;
   const heroSummary = getSessionOverview(state.program[heroDay]);
   const heroTheme = getDayTheme(heroDay);
-  const heroMuscles = getDashboardSessionMuscles(heroDay);
+  const heroVisual = getHomeSessionVisual(heroDay, heroTheme);
   const heroActionLabel = resume?.mode === "active"
     ? (state.workoutFinished ? "Reprendre pour enregistrer" : "Reprendre ma séance")
     : "Démarrer la séance";
   const heroActionAttrs = resume?.mode === "active"
     ? `data-action="resume-workout"`
-    : `data-day="${heroDay}"`;
+    : `data-day="${escapeFocusText(heroDay)}"`;
   const heroBadge = resume?.mode === "active" ? "Séance en cours" : "Prochaine séance";
   const heroCopy = resume?.mode === "active"
     ? (state.workoutFinished ? "Tes séries sont prêtes à être enregistrées." : "Reprends là où tu t’es arrêté.")
@@ -11871,18 +11848,18 @@ function renderPremiumDashboard() {
 
   return `
     <section class="stack-md">
-      <article class="dashboard-hero dashboard-hero--quiet" data-accent-day="${heroTheme.accentDay}">
+      <article class="dashboard-hero dashboard-hero--quiet session-hero" data-accent-day="${heroTheme.accentDay}" data-theme-day="${heroTheme.accentDay}">
         <div class="dashboard-hero__content">
-          <div class="dashboard-hero__intro">
+          <div class="dashboard-hero__intro${heroVisual.art ? " session-hero__intro--illustrated" : ""}">
             <div class="dashboard-hero__copy">
               <p class="dashboard-hero__eyebrow">${heroBadge}</p>
               <h2 class="dashboard-hero__title">${escapeFocusText(heroDay)}</h2>
-              ${renderDashboardMuscleLabels(heroMuscles, heroTheme)}
+              <div class="session-card__targets" aria-label="Muscles travaillés">${heroVisual.targets}</div>
               <p class="dashboard-hero__text">${heroCopy}</p>
               ${resume?.mode !== "active" && heroSummary.duration
                 ? `<span class="session-duration">${heroSummary.duration} estimées</span>` : ""}
             </div>
-            ${renderDashboardMuscleArt(heroMuscles)}
+            ${heroVisual.art}
           </div>
 
           <button class="button button--primary dashboard-hero__start" ${heroActionAttrs}>
