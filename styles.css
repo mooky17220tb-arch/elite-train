@@ -6584,15 +6584,18 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   z-index: 1;
 }
 .session-card__art::before,
-.session-card__art::after {
+.session-card__art::after,
+.focus-exercise-figure::before,
+.focus-exercise-figure::after {
   content: "";
   position: absolute;
   border: 1px solid currentColor;
   border-radius: 50%;
   opacity: .14;
+  pointer-events: none;
 }
-.session-card__art::before { inset: 5%; }
-.session-card__art::after { inset: 19%; }
+:is(.session-card__art, .focus-exercise-figure)::before { inset: 5%; }
+:is(.session-card__art, .focus-exercise-figure)::after { inset: 19%; }
 .session-card__figure {
   position: absolute;
   inset: 0;
@@ -6686,10 +6689,10 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 }
 .focus-exercise-figure {
   display:grid; place-items:center; margin:2px auto; width:clamp(105px, 23dvh, 194px);
-  aspect-ratio:1; mix-blend-mode:screen; max-width:100%;
+  position:relative; aspect-ratio:1; max-width:100%; color:var(--accent-solid,var(--focus-mint));
 }
 .focus-exercise-figure .target-muscle-thumb {
-  width:100%; margin:0; border:0; border-radius:0; background-color:transparent;
+  position:relative; z-index:1; mix-blend-mode:screen; width:100%; margin:0; border:0; border-radius:0; background-color:transparent;
 }
 .focus-exercise-muscles { text-align:center; color:var(--focus-mint); font-size:11px; font-weight:700; margin:0 0 7px; }
 .focus-load-row {
