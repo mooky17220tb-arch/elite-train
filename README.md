@@ -31,3 +31,6 @@ Repères de conception : [ACSM — position 2026](https://pubmed.ncbi.nlm.nih.go
 et [Barbell Medicine — Hypertrophy](https://www.barbellmedicine.com/training-programs/hypertrophy/).
 Ces références éclairent la fréquence, le volume, la progression et la gestion de l’effort.
 Leurs programmes ne sont ni reproduits ni associés officiellement à Elite Train.
+
+Le split quatre jours à séance épaules dédiée est disponible comme modèle distinct :
+le changement passe par la confirmation habituelle et conserve l’historique.

@@ -2989,6 +2989,24 @@ function applyPlannerConstraintToTemplateProgram(program = {}, constraint = "sta
 
 // Original Elite Train templates for a bench, adjustable dumbbells and one FT2 column.
 const PRO_EXERCISES = {
+  splitIncline: ["Développé incliné haltères", "dumbbell", 6, 10, 150],
+  splitBench: ["Développé couché Smith", "barbell", 8, 12, 150],
+  splitFly: ["Écarté poulie FT2", "isolation", 12, 20, 75],
+  splitOverhead: ["Extension triceps au-dessus de la tête FT2", "isolation", 12, 18, 75],
+  splitLateral: ["Élévations latérales haltères", "dumbbell", 15, 20, 75],
+  splitRow: ["Rowing un bras haltère", "dumbbell", 8, 12, 120],
+  splitCableRow: ["Tirage horizontal FT2", "machine", 10, 15, 120],
+  splitCurl: ["Curl incliné haltères", "dumbbell", 8, 12, 75],
+  splitRear: ["Oiseau haltères", "dumbbell", 15, 20, 75],
+  splitSquat: ["Squat Smith", "barbell", 6, 10, 150],
+  splitLunge: ["Fentes bulgares haltères", "dumbbell", 8, 12, 150],
+  splitLegCurl: ["Leg curl FT2", "machine", 10, 15, 75],
+  splitThrust: ["Hip thrust haltère", "dumbbell", 8, 12, 120],
+  splitCalf: ["Mollets debout Smith", "barbell", 12, 20, 75],
+  splitShoulder: ["Développé épaules haltères", "dumbbell", 8, 12, 150],
+  splitCableLateral: ["Élévations latérales poulie FT2 (un bras)", "isolation", 12, 20, 75],
+  splitRearBench: ["Oiseau haltères sur banc incliné", "dumbbell", 12, 20, 75],
+  splitRecallPull: ["Tirage vertical FT2", "machine", 10, 15, 120],
   press: ["Développé couché haltères", "dumbbell", 8, 12, 150],
   incline: ["Développé incliné haltères", "dumbbell", 8, 12, 150],
   shoulder: ["Développé épaules haltères", "dumbbell", 8, 12, 120],
@@ -3010,6 +3028,18 @@ const PRO_EXERCISES = {
 };
 
 const PRO_PROGRAMS = {
+  "elite-ft2-split-epaules-rappels-4": {
+    title: "Pecs / Triceps · Dos / Biceps · Jambes · Épaules",
+    why: "Une séance épaules dédiée, avec deux séries de rappel pecs et deux de dos.",
+    experience: "Intermédiaire", time: "40–60 min",
+    details: "Rythme conseillé : lundi, mardi, jeudi et samedi. Pour le rowing un bras, les fentes bulgares et les élévations latérales à la poulie, fais les deux côtés avant de valider la série et de lancer le repos.",
+    week: {
+      "Pecs / Triceps": {splitIncline: 3, splitBench: 3, splitFly: 2, triceps: 3, splitOverhead: 2, splitLateral: 2},
+      "Dos / Biceps": {pulldown: 3, splitRow: 3, splitCableRow: 2, splitCurl: 3, hammer: 2, splitRear: 2},
+      Jambes: {splitSquat: 3, splitLunge: 3, splitLegCurl: 3, splitThrust: 2, splitCalf: 3},
+      "Épaules + rappels": {splitShoulder: 3, splitCableLateral: 3, splitRearBench: 3, splitFly: 2, splitRecallPull: 2},
+    },
+  },
   "elite-ft2-full-body-3": {
     title: "Full Body FT2", why: "Le plus simple pour commencer ou tenir trois séances régulières.",
     experience: "Débutant / intermédiaire", time: "35–50 min",
@@ -3046,8 +3076,8 @@ const PRO_PROGRAMS = {
 
 function getProProgramTemplate(id) {
   if (!Object.hasOwn(PRO_PROGRAMS, id)) return null;
-  const { title, why, experience, time, week } = PRO_PROGRAMS[id];
-  const note = `${experience} · ${time} environ, selon les réglages et tes temps de repos. FT2 (une colonne), banc et haltères réglables. Commence léger, vise 2 à 3 répétitions de marge, puis monte d’un cran quand toutes les séries atteignent le haut de la fourchette sans être à la limite. Répartis les séances pour garder des jours de récupération.`;
+  const { title, why, experience, time, week, details = "" } = PRO_PROGRAMS[id];
+  const note = `${experience} · ${time} environ, selon les réglages et tes temps de repos. FT2 (une colonne), banc et haltères réglables. Commence léger, vise 2 à 3 répétitions de marge, puis monte d’un cran quand toutes les séries atteignent le haut de la fourchette sans être à la limite. Répartis les séances pour garder des jours de récupération.${details ? ` ${details}` : ""}`;
   return { id, title, why, note, experience, time, split: "SÉLECTION ELITE TRAIN", days: Object.keys(week) };
 }
 
@@ -3528,7 +3558,8 @@ function getLoadEquipment(entry = getActiveExercise(), day = entry?.day || state
   if (saved) return sanitizeLoadEquipment(saved);
   const name = String(entry?.exercise || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const profile = entry?.kind === "dumbbell" || name.includes("haltere") ? "dumbbell"
-    : (String(entry?.trackingSeries || "").startsWith("elite-ft2-") ? name.includes("ft2")
+    : (String(entry?.trackingSeries || "").startsWith("elite-ft2-") ? (name.includes("ft2")
+      || (String(entry.trackingSeries).startsWith("elite-ft2-split-epaules-rappels-4:") && name.endsWith(" smith")))
       : (entry?.kind === "machine" || /smith|barre guidee|poulie|cable|tirage vertical/.test(name))) ? "ft2-stack"
     : entry?.kind === "barbell" ? "barbell" : "generic";
   return sanitizeLoadEquipment({ profile, ft2ColumnConfirmed: false });
@@ -12071,6 +12102,12 @@ function getExerciseArt(active) {
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
   const curatedAliases = {
     "developpe couche halteres": "developpe couche",
+    "squat smith": "squat halteres",
+    "fentes bulgares halteres": "fentes",
+    "leg curl ft2": "leg curl",
+    "mollets debout smith": "mollets",
+    "elevations laterales poulie ft2 (un bras)": "elevations laterales",
+    "oiseau halteres sur banc incline": "oiseau",
     "developpe epaules halteres": "developpe epaules",
     "ecarte poulie ft2": "ecarte poulie",
     "elevations laterales halteres": "elevations laterales",
