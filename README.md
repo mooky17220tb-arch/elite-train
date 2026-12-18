@@ -22,3 +22,12 @@ Version mobile statique et installable de l'app.
 - Glisser le dossier sur un hebergeur statique.
 - Le pousser sur GitHub Pages.
 - Le mettre sur n'importe quel serveur HTTPS de fichiers statiques.
+
+## Sélection Elite Train FT2 et haltères
+
+Plans originaux adaptés au matériel (une colonne FT2, haltères réglables, banc).
+Repères de conception : [ACSM — position 2026](https://pubmed.ncbi.nlm.nih.gov/41843416/),
+[Eric Helms / Muscle & Strength Pyramid](https://www.boostcamp.app/coaches/muscle-and-strength-pyramid/novice-bodybuilding-program)
+et [Barbell Medicine — Hypertrophy](https://www.barbellmedicine.com/training-programs/hypertrophy/).
+Ces références éclairent la fréquence, le volume, la progression et la gestion de l’effort.
+Leurs programmes ne sont ni reproduits ni associés officiellement à Elite Train.

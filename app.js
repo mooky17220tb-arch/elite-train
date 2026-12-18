@@ -2987,7 +2987,91 @@ function applyPlannerConstraintToTemplateProgram(program = {}, constraint = "sta
   return finalizeTemplateProgram(clonedProgram);
 }
 
+// Original Elite Train templates for a bench, adjustable dumbbells and one FT2 column.
+const PRO_EXERCISES = {
+  press: ["Développé couché haltères", "dumbbell", 8, 12, 150],
+  incline: ["Développé incliné haltères", "dumbbell", 8, 12, 150],
+  shoulder: ["Développé épaules haltères", "dumbbell", 8, 12, 120],
+  fly: ["Écarté poulie FT2", "isolation", 12, 16, 75],
+  lateral: ["Élévations latérales haltères", "dumbbell", 12, 18, 75],
+  row: ["Rowing un bras haltère", "dumbbell", 8, 12, 120],
+  pulldown: ["Tirage vertical FT2", "machine", 8, 12, 120],
+  cableRow: ["Tirage horizontal FT2", "machine", 10, 14, 120],
+  reverse: ["Oiseau haltères", "dumbbell", 12, 18, 75],
+  squat: ["Squat haltères", "dumbbell", 8, 12, 150],
+  hinge: ["Soulevé de terre roumain haltères", "dumbbell", 8, 12, 150],
+  lunge: ["Fentes arrière haltères", "dumbbell", 8, 12, 120],
+  bridge: ["Hip thrust haltère", "dumbbell", 10, 15, 120],
+  calf: ["Mollets debout haltères", "dumbbell", 12, 18, 75],
+  curl: ["Curl incliné haltères", "dumbbell", 10, 15, 75],
+  hammer: ["Curl marteau haltères", "dumbbell", 10, 15, 75],
+  triceps: ["Extension triceps poulie FT2", "isolation", 10, 15, 75],
+  overhead: ["Extension triceps au-dessus de la tête FT2", "isolation", 12, 16, 75],
+};
+
+const PRO_PROGRAMS = {
+  "elite-ft2-full-body-3": {
+    title: "Full Body FT2", why: "Le plus simple pour commencer ou tenir trois séances régulières.",
+    experience: "Débutant / intermédiaire", time: "35–50 min",
+    week: { "Full A": {squat: 3, press: 3, pulldown: 3, hinge: 2, lateral: 2},
+            "Full B": {lunge: 3, incline: 2, row: 3, bridge: 2, curl: 2},
+            "Full C": {hinge: 3, press: 2, cableRow: 3, squat: 2, triceps: 2} },
+  },
+  "elite-ft2-upper-lower-4": {
+    title: "Haut / Bas FT2", why: "Mon choix à quatre jours pour travailler chaque grande zone deux fois.",
+    experience: "Intermédiaire", time: "40–55 min",
+    week: { "Upper A": {press: 3, pulldown: 3, row: 2, lateral: 2, curl: 2, triceps: 2},
+            "Lower A": {squat: 3, hinge: 3, lunge: 2, calf: 3},
+            "Upper B": {incline: 3, cableRow: 3, shoulder: 2, reverse: 2, hammer: 2, overhead: 2},
+            "Lower B": {lunge: 3, bridge: 3, hinge: 2, calf: 3} },
+  },
+  "elite-ft2-pecs-dos-jambes-bras-4": {
+    title: "Pecs / Dos / Jambes / Bras", why: "Une priorité par séance, avec un petit rappel pecs et dos le jour des bras.",
+    experience: "Intermédiaire · spécialisation", time: "35–55 min",
+    week: { Pecs: {press: 3, incline: 3, fly: 2, lateral: 3},
+            Dos: {pulldown: 3, row: 3, cableRow: 2, reverse: 3},
+            Jambes: {squat: 3, hinge: 3, lunge: 2, bridge: 2, calf: 3},
+            Bras: {curl: 3, triceps: 3, hammer: 2, overhead: 2, press: 2, cableRow: 2} },
+  },
+  "elite-ft2-ppl-upper-lower-5": {
+    title: "Push / Pull / Legs + Haut / Bas", why: "Un peu plus de volume, réparti sur cinq jours, sans imposer de séances marathon.",
+    experience: "Intermédiaire · cinq jours disponibles", time: "35–55 min",
+    week: { Push: {press: 3, shoulder: 2, fly: 2, lateral: 2, triceps: 2},
+            Pull: {pulldown: 3, row: 3, reverse: 2, curl: 2},
+            Legs: {squat: 3, hinge: 3, lunge: 2, calf: 2},
+            Upper: {incline: 3, cableRow: 3, lateral: 2, hammer: 2, overhead: 2},
+            Lower: {lunge: 3, bridge: 3, hinge: 2, calf: 3} },
+  },
+};
+
+function getProProgramTemplate(id) {
+  if (!Object.hasOwn(PRO_PROGRAMS, id)) return null;
+  const { title, why, experience, time, week } = PRO_PROGRAMS[id];
+  const note = `${experience} · ${time} environ, selon les réglages et tes temps de repos. FT2 (une colonne), banc et haltères réglables. Commence léger, vise 2 à 3 répétitions de marge, puis monte d’un cran quand toutes les séries atteignent le haut de la fourchette sans être à la limite. Répartis les séances pour garder des jours de récupération.`;
+  return { id, title, why, note, experience, time, split: "SÉLECTION ELITE TRAIN", days: Object.keys(week) };
+}
+
+function createProProgram(id) {
+  const { week } = PRO_PROGRAMS[id];
+  function entry(key, series, activation = false) {
+    const [exercise, kind, low, high, rest] = PRO_EXERCISES[key];
+    return { exercise, kind, series, trackingSeries: `${id}:${series}`,
+      ...(activation ? { minReps: 8, maxReps: 12, rest: 45 } : { minReps: low, maxReps: high, rest, fixedLoad: true }),
+      defaultLoad: null, loadLabel: activation ? "Échauffement léger" : "Charge à choisir",
+    };
+  }
+  return sanitizeProgram(Object.fromEntries(Object.entries(week).map(([day, prescriptions]) => {
+    const focus = Object.keys(prescriptions);
+    const activation = Array.from({ length: 4 }, (_, i) =>
+      entry(focus[0], `Activation ${i + 1}`, true));
+    return [day, [...activation, ...focus.flatMap((key) => Array.from(
+      { length: prescriptions[key] }, (_, i) => entry(key, `Serie ${i + 1}`)
+    ))]];
+  })));
+}
+
 function createProgramTemplate(templateId) {
+  if (Object.hasOwn(PRO_PROGRAMS, templateId)) return createProProgram(templateId);
   const templates = {
     "full-body-3": () => ({
       "Full A": buildFullBodyPrimeA(),
@@ -3236,6 +3320,8 @@ function createProgramTemplate(templateId) {
 }
 
 function getProgramTemplateById(templateId) {
+  const pro = getProProgramTemplate(templateId);
+  if (pro) return pro;
   const objectiveGoal = getObjectiveGoalFromTemplateId(templateId);
 
   if (objectiveGoal) {
@@ -3429,7 +3515,8 @@ function sanitizeLoadEquipmentMap(value = {}) {
 }
 
 function getLoadEquipmentKey(entry = getActiveExercise(), day = entry?.day || state.day) {
-  return JSON.stringify([day, entry?.exercise || "", entry?.kind || ""]);
+  const namespace = String(entry?.trackingSeries || "").match(/^(elite-ft2-[^:]+):/)?.[1];
+  return JSON.stringify([day, entry?.exercise || "", entry?.kind || "", ...(namespace ? [namespace] : [])]);
 }
 
 function getLoadEquipment(entry = getActiveExercise(), day = entry?.day || state.day) {
@@ -3441,7 +3528,8 @@ function getLoadEquipment(entry = getActiveExercise(), day = entry?.day || state
   if (saved) return sanitizeLoadEquipment(saved);
   const name = String(entry?.exercise || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   const profile = entry?.kind === "dumbbell" || name.includes("haltere") ? "dumbbell"
-    : (entry?.kind === "machine" || /smith|barre guidee|poulie|cable|tirage vertical/.test(name)) ? "ft2-stack"
+    : (String(entry?.trackingSeries || "").startsWith("elite-ft2-") ? name.includes("ft2")
+      : (entry?.kind === "machine" || /smith|barre guidee|poulie|cable|tirage vertical/.test(name))) ? "ft2-stack"
     : entry?.kind === "barbell" ? "barbell" : "generic";
   return sanitizeLoadEquipment({ profile, ft2ColumnConfirmed: false });
 }
@@ -9326,6 +9414,28 @@ function renderProgramPlanner() {
       <div class="program-hint"><strong>Programme actuel : ${getActiveProgramDisplay()}</strong><br>
         Changer de programme remplace ton planning de séances, pas ton historique. Choisis ton rythme, puis ouvre un aperçu.
       </div>
+      <div>
+        <div class="label">SÉLECTION ELITE TRAIN</div>
+        <h4 class="section-title">Programmes FT2 et haltères</h4>
+        <p class="muted">Quatre plans conçus pour le banc, une colonne FT2 et les haltères réglables. Aucun poids de travail imposé.</p>
+      </div>
+      <div class="template-list">
+        ${Object.keys(PRO_PROGRAMS).map(getProProgramTemplate).map((template) => `
+          <article class="surface surface--soft surface-pad template-card" data-accent-day="${getDayTheme(template.days[0]).accentDay}">
+            <div class="template-card__head">
+              <div class="stack-sm">
+                <div class="template-card__eyebrow">${template.days.length} jours · ${template.time} · ${template.experience}</div>
+                <div class="template-card__title">${template.title}</div>
+                <div class="template-card__meta">${template.why}</div>
+              </div>
+              ${template.id === state.programTemplateId ? '<span class="pill">Actuel</span>' : ""}
+            </div>
+            <button class="button button--primary" data-action="open-program-template-preview" data-template-id="${template.id}">Voir le programme</button>
+          </article>
+        `).join("")}
+      </div>
+      <details class="planner-options" ${(!isClassicProgramPlannerGoal(selectedGoal.id) || plannerOptionsOpen) ? "open" : ""}>
+      <summary>Autres programmes et objectifs</summary>
       <div class="label">Combien de séances par semaine ?</div>
       <div class="planner-days-tabs">
         ${availableDays
@@ -9419,6 +9529,7 @@ function renderProgramPlanner() {
           `)
           .join("")}
       </div>
+      </details>
     </article>
   `;
 }
@@ -11958,9 +12069,25 @@ const EXERCISE_ART = {
 function getExerciseArt(active) {
   const name = String(active.exercise || "").trim().toLowerCase().normalize("NFD")
     .replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");
+  const curatedAliases = {
+    "developpe couche halteres": "developpe couche",
+    "developpe epaules halteres": "developpe epaules",
+    "ecarte poulie ft2": "ecarte poulie",
+    "elevations laterales halteres": "elevations laterales",
+    "rowing un bras haltere": "rowing haltere",
+    "tirage vertical ft2": "tirage vertical",
+    "tirage horizontal ft2": "tirage horizontal",
+    "oiseau halteres": "oiseau",
+    "fentes arriere halteres": "fentes",
+    "hip thrust haltere": "hip thrust",
+    "mollets debout halteres": "mollets",
+    "curl incline halteres": "curl incline",
+    "curl marteau halteres": "curl bras",
+    "extension triceps poulie ft2": "triceps poulie",
+  };
   // L’image représente le mouvement, pas le profil utilisé pour calculer la charge.
   const key = /^developpe couche(?: a la)? (?:barre(?: libre| guidee)?|smith|ft2)$/.test(name)
-    ? "developpe couche" : name;
+    ? "developpe couche" : Object.hasOwn(curatedAliases, name) ? curatedAliases[name] : name;
   return Object.hasOwn(EXERCISE_ART, key) ? EXERCISE_ART[key] : null;
 }
 
