@@ -4367,14 +4367,36 @@ function syncWorkoutFeedbackUI() {
   branding.setAttribute("aria-hidden", String(visible));
   feedback.hidden = !visible;
   feedback.classList.toggle("is-warning", fresh && !workoutFeedback.saved);
+  const record = fresh && workoutFeedback.record;
+  feedback.classList.toggle("is-record", record);
   feedback.querySelector("[role='status']").textContent = fresh
-    ? (workoutFeedback.saved ? "Série validée" : "Non sauvegardée") : "";
+    ? (record ? "Record perso" : workoutFeedback.saved ? "Série validée" : "Non sauvegardée") : "";
   feedback.querySelector(".workout-feedback__hint").hidden = !visible || fresh;
+}
+
+// Records compare actual work sets on the same exercise and equipment.
+function isNewPersonalRecord(entry) {
+  if (!entry || isActivationEntry(entry) || !isNumericLoad(entry.load) || entry.load <= 0) return false;
+  const profile = entry.loadEquipment?.profile;
+  if (!profile || profile === "generic") return false;
+  const name = entry.exercise.trim().toLocaleLowerCase("fr");
+  let bestLoad = 0;
+  let bestRepsAtLoad = 0;
+  for (const previous of [...state.history, ...state.pendingSession]) {
+    if (previous === entry || isActivationEntry(previous)
+      || previous.kind !== entry.kind || previous.exercise.trim().toLocaleLowerCase("fr") !== name
+      || previous.loadEquipment?.profile !== profile
+      || !isNumericLoad(previous.load) || previous.load <= 0) continue;
+    bestLoad = Math.max(bestLoad, previous.load);
+    if (previous.load === entry.load) bestRepsAtLoad = Math.max(bestRepsAtLoad, previous.reps);
+  }
+  return bestLoad > 0 && (entry.load > bestLoad || (bestRepsAtLoad > 0 && entry.reps > bestRepsAtLoad));
 }
 
 function showWorkoutFeedback(saved) {
   clearWorkoutFeedback();
-  workoutFeedback = { entry: getLastPendingEntry(), saved, expiresAt: Date.now() + 6000 };
+  const entry = getLastPendingEntry();
+  workoutFeedback = { entry, saved, record: saved && isNewPersonalRecord(entry), expiresAt: Date.now() + 6000 };
   // Update only the header on expiry: a full render would interrupt reps entry.
   workoutFeedbackTimeoutId = window.setTimeout(syncWorkoutFeedbackUI, 6000);
 }
@@ -6208,6 +6230,10 @@ function handleValidation() {
   const saved = saveState();
   showWorkoutFeedback(saved);
   renderApp();
+  if (saved) {
+    document.getElementById("workout-feedback")?.classList.add("is-just-validated");
+    document.querySelector(".focus-progress")?.classList.add("is-just-validated");
+  }
   scrollWorkoutViewToTop();
 }
 
@@ -11998,8 +12024,12 @@ function renderPremiumDashboard() {
     ? `data-action="resume-workout"`
     : `data-day="${escapeFocusText(heroDay)}"`;
   const heroBadge = resume?.mode === "active" ? "Séance en cours" : "Prochaine séance";
+  const active = resume?.mode === "active" && !state.workoutFinished ? getActiveExercise() : null;
+  const position = active ? getWorkoutPosition() : null;
   const heroCopy = resume?.mode === "active"
-    ? (state.workoutFinished ? "Tes séries sont prêtes à être enregistrées." : "Reprends là où tu t’es arrêté.")
+    ? (state.workoutFinished ? "Tes séries sont prêtes à être enregistrées."
+      : active && position ? `${escapeFocusText(active.exercise)} · ${position.warmingUp ? "Activation" : "Série"} ${position.series.indexOf("current") + 1}/${position.series.length}`
+      : "Reprends là où tu t’es arrêté.")
     : `${heroSummary.exerciseCount} exercices · ${heroSummary.workSets} séries de travail`;
   const activeProgramDisplay = getActiveProgramDisplay();
 
@@ -13547,6 +13577,7 @@ function renderApp({ resetScroll = false } = {}) {
   prepareFixedLoadProgram();
   const nextPage = getNavigationPage();
   const pageChanged = nextPage !== lastRenderedPage;
+  const enteringHome = pageChanged && nextPage === "dashboard";
   lastRenderedPage = nextPage;
   const isTimerEndingSoon = state.timer.active && state.timer.seconds > 0 && state.timer.seconds <= 5;
   const hideBottomNav = state.screen === "workout";
@@ -13577,16 +13608,17 @@ function renderApp({ resetScroll = false } = {}) {
           <button
             class="timer-button ${state.timer.active ? "is-active" : ""} ${isTimerEndingSoon ? "is-warning" : ""} ${hasTimerProgress ? "has-progress" : ""}"
             data-action="toggle-timer"
-            aria-label="Pause ou reprise du timer"
+            aria-label="${getTimerAccessibleLabel()}"
             style="--timer-progress: ${timerProgress.toFixed(4)};"
           >
             <span class="timer-button__copy">
               <span class="timer-button__label">${timerButtonLabel}</span>
               <span class="timer-button__time mono">${formatTimer(state.timer.seconds)}</span>
             </span>
-            <span class="timer-button__progress" aria-hidden="true">
-              <span class="timer-button__progress-fill"></span>
-            </span>
+            <svg class="timer-button__ring" viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+              <circle class="timer-button__ring-track" cx="16" cy="16" r="13"></circle>
+              <circle class="timer-button__ring-fill" cx="16" cy="16" r="13" pathLength="100" transform="rotate(-90 16 16)"></circle>
+            </svg>
           </button>
           ${hideBottomNav ? "" : `<button type="button" class="elite-settings-gear" data-screen="settings" aria-label="Réglages" title="Réglages">${renderNavIcon("settings")}</button>`}
           </div>
@@ -13630,6 +13662,7 @@ function renderApp({ resetScroll = false } = {}) {
     </div>
   `;
 
+  if (enteringHome) root.querySelector(".session-hero .session-card__figure")?.classList.add("is-muscle-intro");
   bindEvents();
   if (state.screen === "nutrition") window.EliteNutrition?.bind(() => renderApp());
   const previewDialog = document.getElementById("backup-preview-dialog");
@@ -13645,6 +13678,12 @@ function renderApp({ resetScroll = false } = {}) {
   if (resetScroll || pageChanged) resetPageScroll();
 }
 
+function getTimerAccessibleLabel() {
+  return state.timer.seconds > 0
+    ? `Repos : ${formatTimer(state.timer.seconds)}. ${state.timer.active ? "Mettre en pause" : "Reprendre"}`
+    : "Pause ou reprise du timer";
+}
+
 function syncTimerButtonUI() {
   const timerButton = document.querySelector(".timer-button");
   if (!timerButton) return;
@@ -13656,12 +13695,7 @@ function syncTimerButtonUI() {
   timerButton.className = `timer-button ${state.timer.active ? "is-active" : ""} ${
     isTimerEndingSoon ? "is-warning" : ""
   } ${hasTimerProgress ? "has-progress" : ""}`.trim();
-  timerButton.setAttribute(
-    "aria-label",
-    state.timer.seconds > 0
-      ? `Timer de repos ${formatTimer(state.timer.seconds)}. ${state.timer.active ? "Mettre en pause" : "Reprendre"}`
-      : "Pause ou reprise du timer"
-  );
+  timerButton.setAttribute("aria-label", getTimerAccessibleLabel());
   timerButton.style.setProperty("--timer-progress", getTimerProgressRatio().toFixed(4));
 
   const label = timerButton.querySelector(".timer-button__label");

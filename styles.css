@@ -4492,10 +4492,6 @@ select:focus-visible {
   overflow: hidden;
 }
 
-.timer-button.has-progress {
-  padding-bottom: 16px;
-}
-
 .timer-button__copy {
   position: relative;
   z-index: 1;
@@ -4519,39 +4515,44 @@ select:focus-visible {
   line-height: 1;
 }
 
-.timer-button__progress {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  z-index: 0;
-  height: 4px;
+.timer-button {
+  min-width: 108px;
+  min-height: 48px;
+  align-items: center;
+  gap: 8px;
+}
+
+.timer-button__ring {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  color: #9af0c7;
+  visibility: hidden;
+}
+
+.timer-button.has-progress .timer-button__ring { visibility: visible; }
+.timer-button.is-warning .timer-button__ring { color: #ffd580; }
+.timer-button__ring-track,
+.timer-button__ring-fill { fill: none; stroke-width: 3; }
+.timer-button__ring-track { stroke: rgba(235, 248, 242, .14); }
+.timer-button__ring-fill {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 * (1 - var(--timer-progress, 0)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .timer-button.has-progress.is-active .timer-button__ring-fill {
+    transition: stroke-dashoffset .8s linear;
+  }
+}
+
+.workout-feedback.is-record [role="status"] {
+  color: #ffe2a0;
+  background: #2e2818;
+  border: 1px solid #6f5c2d;
   border-radius: 999px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
-  opacity: 0;
-  transform: translateY(4px);
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-}
-
-.timer-button.has-progress .timer-button__progress {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.timer-button__progress-fill {
-  display: block;
-  height: 100%;
-  width: calc(var(--timer-progress, 0) * 100%);
-  border-radius: inherit;
-  background: linear-gradient(90deg, #16c47f 0%, #7ef0c2 100%);
-  box-shadow: 0 0 20px rgba(22, 196, 127, 0.34);
-  transition:
-    width 1s linear,
-    background-color 160ms ease,
-    box-shadow 160ms ease;
+  padding: 3px 8px;
 }
 
 .timer-button.is-active .timer-button__label {
@@ -4562,10 +4563,7 @@ select:focus-visible {
   color: rgba(255, 213, 128, 0.84);
 }
 
-.timer-button.is-warning .timer-button__progress-fill {
-  background: linear-gradient(90deg, #f5a623 0%, #ffd580 100%);
-  box-shadow: 0 0 20px rgba(245, 166, 35, 0.28);
-}
+
 
 .button--ghost {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.02));
@@ -6892,4 +6890,47 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   flex:0 1 auto;
   min-height:0;
   overflow:auto;
+}
+
+/* One-shot feedback, presentation only. The original atlas stays visible. */
+.session-hero .session-card__figure::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./session-muscle-highlights.webp") var(--art-x) var(--art-y) / 400% 300% no-repeat;
+  pointer-events: none;
+  opacity: .65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-hero .session-card__figure.is-muscle-intro::after {
+    animation: muscle-intro 630ms ease-out;
+  }
+  .workout-feedback.is-just-validated [role="status"]::before {
+    content: "";
+    display: inline-block;
+    width: .43em;
+    height: .7em;
+    margin-inline-end: .48em;
+    border: solid currentColor;
+    border-width: 0 .11em .11em 0;
+    transform: translateY(-.1em) rotate(45deg);
+    vertical-align: middle;
+    animation: validation-check 260ms ease-out;
+  }
+  .workout-feedback.is-just-validated [role="status"]:empty::before { display: none; }
+  .focus-progress.is-just-validated .focus-progress__row:last-child .focus-progress__step:is(.is-current, .is-done:last-child, .is-done:has(+ .is-current)) {
+    animation: series-tick 360ms ease-out;
+  }
+}
+@keyframes muscle-intro {
+  from { opacity: 0; }
+  to { opacity: .65; }
+}
+@keyframes validation-check {
+  from { opacity: 0; transform: translateY(-.1em) rotate(30deg) scale(.5); }
+  to { opacity: 1; transform: translateY(-.1em) rotate(45deg) scale(1); }
+}
+@keyframes series-tick {
+  from { opacity: .53; transform: scaleY(.65); }
+  to { opacity: 1; transform: scaleY(1); }
 }

@@ -78,11 +78,25 @@
     for(const entry of entries) entry.values.forEach((v,i)=>{ if(v===null) missing[i]=true;else values[i]+=v*entry.grams/100; });
     return {values,missing};
   }
+  const ringPct = (used,target) => target ? Math.min(1,Math.max(0,used/target)) : 1;
+  let mealRingMotion = null;
+  function animateMealRings(root){
+    const previous = mealRingMotion;
+    mealRingMotion = null;
+    if (!previous || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const arc of root.querySelectorAll("[data-nt-ring]")) {
+      const from = previous[Number(arc.dataset.ntRing)], to = Number(arc.dataset.pct);
+      if (Math.abs(to-from) < 0.00001 || !arc.animate) continue;
+      arc.animate([{strokeDasharray:`${from*100} 100`,opacity:from>0?1:0},
+        {strokeDasharray:`${to*100} 100`,opacity:to>0?1:0}],
+        {duration:420,easing:"cubic-bezier(.2,.65,.3,1)"});
+    }
+  }
   function ring(i,used,target,missing){
-    const diff=Math.round(target-used),pct=target?Math.min(1,Math.max(0,used/target)):1;
+    const diff=Math.round(target-used),pct=ringPct(used,target);
     const unit=i?"g":"kcal";
     const caption = missing ? "incomplet" : diff>0 ? (i?"g restants":"kcal restantes") : diff<0 ? (i===1?"g au-dessus · atteint":unit+" au-dessus") : "objectif atteint";
-    return `<div style="--ring:${colors[i]}"><div class="nt-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="nt-track" cx="50" cy="50" r="44"></circle>${pct>0?`<circle class="nt-arc" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="${pct*100} 100"></circle>`:""}</svg><div><strong>${missing?"—":fmt(Math.abs(diff))}</strong><small>${caption}</small></div></div>${i?`<div class="nt-ring-label">${labels[i]}</div>`:""}<div class="nt-caption nt-progress-summary">${missing?"≥ ":""}${fmt(used)} / ${fmt(target)} ${unit}</div></div>`;
+    return `<div style="--ring:${colors[i]}"><div class="nt-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="nt-track" cx="50" cy="50" r="44"></circle><circle class="nt-arc" cx="50" cy="50" r="44" pathLength="100" data-nt-ring="${i}" data-pct="${pct}" style="opacity:${pct>0?1:0}" stroke-dasharray="${pct*100} 100"></circle></svg><div><strong>${missing?"—":fmt(Math.abs(diff))}</strong><small>${caption}</small></div></div>${i?`<div class="nt-ring-label">${labels[i]}</div>`:""}<div class="nt-caption nt-progress-summary">${missing?"≥ ":""}${fmt(used)} / ${fmt(target)} ${unit}</div></div>`;
   }
   const measures = [["weight","Poids","kg",35,300],["waist","Tour de taille","cm",20,300],["arms","Tour de bras","cm",10,100],["thighs","Tour de cuisse","cm",20,120]];
   function measurements(s){
@@ -240,6 +254,7 @@
   function bind(rerender){
     draw=rerender;
     const root=document.querySelector(".nt"); if(!root)return;
+    animateMealRings(root);
     root.onclick=e=>{
       const b=e.target.closest("[data-nt]");if(!b)return;
       if (b.disabled) return;
@@ -314,7 +329,14 @@
         capture(e.target);if(!mealDraft.entries.length)return;
         const m={...mealDraft,id:mealDraft.id||uid(),day:mealDraft.id?mealDraft.day:day||dateKey(),name:mealDraft.name||mealNames[mealDraft.kind]};
         const ms=s.meals.find(x=>x.id===m.id)?s.meals.map(x=>x.id===m.id?m:x):[...s.meals,m];
-        if(write(s,{...s,meals:ms}))go("today");return;
+        if(write(s,{...s,meals:ms})){
+          if(s.goals && m.day===(day||dateKey())){
+            const before=totals(s.meals.filter(meal=>meal.day===m.day).flatMap(meal=>meal.entries)).values;
+            mealRingMotion=before.map((used,i)=>ringPct(used,s.goals[i]));
+          }
+          go("today");
+        }
+        return;
       }
       if(e.target.id==="nt-weigh"){
         const date=String(f.get("day")||"");
