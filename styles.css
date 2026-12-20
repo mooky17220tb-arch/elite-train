@@ -6721,10 +6721,6 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   flex:0 0 clamp(80px, 31%, 139px); min-width:0;
   background:#1b2821; border:1px solid #425349; border-radius:11px;
 }
-.focus-reps-stepper button {
-  min-width:0; min-height:44px; padding:0; border:0; background:transparent; color:var(--focus-mint);
-  font-family:inherit; font-size:19px; font-weight:700;
-}
 .workout-shell--focus .focus-reps-stepper .input--reps {
   height:44px; min-height:44px; width:100%; min-width:0; border:0; border-radius:0; margin:0;
   border-inline:1px solid #3b4b42; padding:0; text-align:center; background:none; color:#f0f8f2;
@@ -6955,4 +6951,72 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 }
 .focus-exercise-top .focus-swap-button {
   flex: 0 0 auto;
+}
+
+/* Focus preview: repeat the load control's visual language for reps. */
+.workout-shell--focus .focus-reps-panel {
+  background:#151d19;
+  padding-inline:12px;
+}
+.workout-shell--focus .focus-reps-row {
+  display:grid;
+  gap:8px;
+}
+.workout-shell--focus .focus-reps-stepper {
+  grid-template-columns:1fr minmax(64px,auto) 1fr;
+  align-items:center;
+  gap:8px;
+  background:none;
+  border:0;
+}
+.workout-shell--focus .focus-reps-stepper .input--reps {
+  border:0;
+  font-size:clamp(26px,7vw,39px);
+  font-weight:850;
+  line-height:1;
+  font-variant-numeric:tabular-nums;
+}
+.workout-shell--focus .focus-reps-row .rep-quick-picks {
+  width:100%;
+  max-width:none;
+  grid-template-columns:repeat(4,44px);
+  justify-content:center;
+  gap:8px;
+}
+/* Use available height without taking space from the validation button. */
+@media (min-height:750px) {
+  .focus-exercise-figure.focus-exercise-figure {
+    --focus-art-size: clamp(151px, calc(43dvh - 163px), 304px);
+  }
+  .app-shell--focus:has(#validate-set-button) {
+    padding-bottom:max(16px, env(safe-area-inset-bottom));
+  }
+  .workout-shell--focus:has(> #validate-set-button) {
+    padding-bottom:clamp(8px,2dvh,16px);
+  }
+}
+@media (max-height:749px) {
+  .workout-shell--focus .focus-reps-row {
+    grid-template-columns:minmax(104px,1fr) minmax(128px,1.3fr);
+    gap:6px;
+  }
+  .workout-shell--focus .focus-reps-stepper {
+    grid-template-columns:32px minmax(28px,1fr) 32px;
+    gap:0;
+  }
+  .workout-shell--focus .focus-reps-stepper .focus-load-step { width:32px; }
+  .workout-shell--focus .focus-reps-stepper .input--reps { font-size:24px; }
+  .workout-shell--focus .focus-reps-row .rep-quick-picks {
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    justify-content:stretch;
+    gap:4px;
+  }
+}
+@media (min-height:750px) {
+  .workout-shell.workout-shell--focus { gap:clamp(8px, calc(3.6dvh - 21px), 15px); }
+  .workout-shell--focus .focus-exercise-panel { padding-block:clamp(10px, calc(3dvh - 9px), 19px); }
+  .workout-shell--focus .focus-load-row { padding-top:clamp(6px, calc(4dvh - 23px), 15px); }
+}
+@media (max-height:660px) {
+  .focus-exercise-figure { width:clamp(86px, calc(19dvh - 10px - env(safe-area-inset-top) - env(safe-area-inset-bottom)), 125px); }
 }

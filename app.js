@@ -12692,11 +12692,11 @@ function renderWorkout() {
               </div>
               <div class="focus-reps-row">
                 <div class="focus-reps-stepper" role="group" aria-label="Ajuster les répétitions">
-                  <button type="button" data-action="decrease-reps" aria-label="Retirer une répétition"
+                  <button type="button" class="icon-button focus-load-step" data-action="decrease-reps" aria-label="Retirer une répétition"
                     ${parseRepsInput() === 1 ? "disabled" : ""}>−</button>
                   <input id="reps-input" class="input input--reps" type="number" min="1" inputmode="numeric"
                     placeholder="${active.minReps}" value="${escapeFocusText(state.repsInput)}" />
-                  <button type="button" data-action="increase-reps" aria-label="Ajouter une répétition">+</button>
+                  <button type="button" class="icon-button focus-load-step" data-action="increase-reps" aria-label="Ajouter une répétition">+</button>
                 </div>
                 ${renderRepQuickPicks(active)}
               </div>
