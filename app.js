@@ -12309,13 +12309,6 @@ function renderWeightView(settings, active, last) {
   const ft2Pin = isFt2Equipment(equipment)
     ? getFt2Loads(equipment).find((option) => option.load === settings.load) : null;
   const art = getExerciseArt(active);
-  const canDemo = window.EliteExerciseDemo?.has(active.exercise);
-  const exerciseFigure = canDemo
-    ? `<button type="button" class="focus-exercise-figure focus-exercise-demo" data-exercise-demo="${escapeFocusText(active.exercise)}"
-         aria-label="Voir le geste : ${escapeFocusText(active.exercise)}">${art ? renderExerciseArt(art) : window.EliteExerciseDemo.preview(active.exercise)}
-         <span class="focus-exercise-demo__play" aria-hidden="true">▶ Voir le geste</span></button>`
-    : art ? `<div class="focus-exercise-figure">${renderExerciseArt(art)}</div>` : "";
-
   const adjust = isNumericLoad(settings.load);
   const loadLabel = adjust
     ? `<span class="weight-card__number">${settings.load.toLocaleString("fr-FR")}<span class="weight-card__unit"> kg</span></span>`
@@ -12334,8 +12327,8 @@ function renderWeightView(settings, active, last) {
         ${getExerciseSwapOptions().length ? '<button type="button" class="focus-toolbar-button focus-swap-button" data-action="open-exercise-swap" aria-label="Remplacer l’exercice">Changer</button>' : ""}
         ${settings.deload ? `<span class="pill pill--amber">Deload suggéré</span>` : ""}
       </div>
-      ${exerciseFigure}
-      ${art ? `<p class="focus-exercise-muscles">${art[2]}</p>` : ""}
+      ${art ? `<div class="focus-exercise-figure">${renderExerciseArt(art)}</div>
+        <p class="focus-exercise-muscles">${art[2]}</p>` : ""}
       <div class="focus-load-row" role="group" aria-label="Ajuster la charge">
         ${adjust ? step("down", "−", "Baisser la charge") : ""}
         <div class="focus-load-readout">${loadLabel}<small>${escapeFocusText(detail)} · Repos ${active.rest} s</small></div>

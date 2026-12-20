@@ -6947,23 +6947,6 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
 .finish-coach__details > summary { cursor:pointer; padding:10px 0; }
 
 
-/* Focus gesture demos: image stays still outside the modal. */
-.focus-exercise-demo{position:relative;padding:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;overflow:visible;}
-.focus-exercise-demo__preview{position:relative;width:100%;height:auto;max-height:88%;z-index:1;pointer-events:none;}
-.focus-exercise-demo__play{position:absolute;inset:auto auto 1px 50%;transform:translateX(-50%);z-index:2;display:grid;place-items:center;min-height:26px;padding:0 10px;border-radius:20px;background:#10231f;color:#d9ffd4;border:1px solid #6fa360;font-size:12px;font-weight:700;line-height:1;white-space:nowrap;pointer-events:none;}
-.focus-exercise-demo:focus-visible{outline:2px solid #b6efaf;outline-offset:3px;border-radius:12px;}
-.focus-exercise-demo:hover .focus-exercise-demo__play,.focus-exercise-demo:focus-visible .focus-exercise-demo__play{background:#234c38;}
-.exercise-demo-dialog{box-sizing:border-box;width:min(410px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding:16px;overflow:auto;border-radius:20px;color:#e9f4f0;background:#111e1b;border:1px solid #4e6d63;}
-.exercise-demo-dialog::backdrop{background:rgba(2,7,6,.79);}
-.exercise-demo-dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;}
-.exercise-demo-dialog h2{margin:4px 0 0;font-size:1.15rem;line-height:1.2;color:inherit;}
-.exercise-demo-dialog svg{display:block;width:100%;max-height:34dvh;background:#0b1412;border:1px solid #324c45;border-radius:14px;}
-.exercise-demo-note{margin:8px 0;color:#a6bbb4;font-size:.81rem;}
-.exercise-demo-dialog ol{padding-left:22px;margin:12px 0;font-size:.95rem;}
-.exercise-demo-dialog li + li{margin-top:7px;}
-.exercise-demo-dialog [data-toggle]{width:100%;}
-
-
 .focus-exercise-top:has(.focus-swap-button) {
   display: flex;
   flex-wrap: wrap;
