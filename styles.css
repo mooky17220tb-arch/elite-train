@@ -6934,3 +6934,41 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   from { opacity: .53; transform: scaleY(.65); }
   to { opacity: 1; transform: scaleY(1); }
 }
+
+.finish-coach { display:grid; gap:12px; }
+.finish-coach .label, .finish-coach .section-title { margin:0; }
+.finish-coach .label { margin-bottom:4px; }
+.finish-coach__list { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.finish-coach__cue { display:grid; gap:3px; padding:13px 15px; border:1px solid var(--line); border-inline-start:3px solid #8a9e97; border-radius:12px; background:var(--panel-2); overflow-wrap:anywhere; }
+.finish-coach__cue--progress { border-inline-start-color:#67dba5; }
+.finish-coach__cue--hold, .finish-coach__cue--reduce { border-inline-start-color:#dbab69; }
+.finish-coach__exercise { color:#b3c2bd; font-size:.8rem; }
+.finish-coach__cue p { color:#b3c2bd; font-size:.85rem; margin:0; }
+.finish-coach__details > summary { cursor:pointer; padding:10px 0; }
+
+
+/* Focus gesture demos: image stays still outside the modal. */
+.focus-exercise-demo{position:relative;padding:0;border:0;background:none;color:inherit;cursor:pointer;font:inherit;}
+.focus-exercise-demo__play{position:absolute;inset:auto 0 2px auto;z-index:2;display:grid;place-items:center;min-width:32px;min-height:32px;padding:0 7px;border-radius:20px;background:#10231f;color:#c3ffbc;border:1px solid #5b944f;font-size:12px;line-height:1;white-space:nowrap;}
+.focus-exercise-demo:not(:has(.target-muscle-thumb)){width:auto;min-width:110px;min-height:33px;aspect-ratio:auto;}
+.focus-exercise-demo:not(:has(.target-muscle-thumb)) .focus-exercise-demo__play{position:static;}
+.exercise-demo-dialog{box-sizing:border-box;width:min(410px,calc(100% - 24px));max-height:calc(100dvh - 26px);padding:16px;overflow:auto;border-radius:20px;color:#e9f4f0;background:#111e1b;border:1px solid #4e6d63;}
+.exercise-demo-dialog::backdrop{background:rgba(2,7,6,.79);}
+.exercise-demo-dialog header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;}
+.exercise-demo-dialog h2{margin:4px 0 0;font-size:1.15rem;line-height:1.2;color:inherit;}
+.exercise-demo-dialog svg{display:block;width:100%;max-height:34dvh;background:#0b1412;border:1px solid #324c45;border-radius:14px;}
+.exercise-demo-note{margin:8px 0;color:#a6bbb4;font-size:.81rem;}
+.exercise-demo-dialog ol{padding-left:22px;margin:12px 0;font-size:.95rem;}
+.exercise-demo-dialog li + li{margin-top:7px;}
+.exercise-demo-dialog [data-toggle]{width:100%;}
+
+
+.focus-exercise-top:has(.focus-swap-button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+}
+.focus-exercise-top .focus-swap-button {
+  flex: 0 0 auto;
+}
