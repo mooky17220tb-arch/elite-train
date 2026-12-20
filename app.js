@@ -12312,8 +12312,8 @@ function renderWeightView(settings, active, last) {
   const canDemo = window.EliteExerciseDemo?.has(active.exercise);
   const exerciseFigure = canDemo
     ? `<button type="button" class="focus-exercise-figure focus-exercise-demo" data-exercise-demo="${escapeFocusText(active.exercise)}"
-         aria-label="Voir le geste : ${escapeFocusText(active.exercise)}">${renderExerciseArt(art)}
-         <span class="focus-exercise-demo__play">${art ? '▶' : '▶ Voir le geste'}</span></button>`
+         aria-label="Voir le geste : ${escapeFocusText(active.exercise)}">${art ? renderExerciseArt(art) : window.EliteExerciseDemo.preview(active.exercise)}
+         <span class="focus-exercise-demo__play" aria-hidden="true">▶ Voir le geste</span></button>`
     : art ? `<div class="focus-exercise-figure">${renderExerciseArt(art)}</div>` : "";
 
   const adjust = isNumericLoad(settings.load);
