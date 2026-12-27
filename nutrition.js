@@ -9,7 +9,14 @@
   const labels = ["Calories","Protéines","Glucides","Lipides"];
   const colors = ["#c0fa62","#5ceb8f","#62d3f0","#ffce61"];
   const mealNames = ["Petit-déjeuner","Déjeuner","Dîner","Collation"];
-  const mealIcons = ["🍳","🍽️","🥘","🥣"];
+  const monoIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const goalIcons = { loss: monoIcon("M5 5l14 14m-7 0h7v-7"), gain: monoIcon("M5 19 19 5m-7 0h7v7"), hold: monoIcon("M4 12h16m-6-6 6 6-6 6") };
+  const mealIcons = [
+    monoIcon("M4 13h16M6 13a6 6 0 0 1 12 0M3 17h18M12 3v3M5 6l2 2m12-2-2 2"),
+    monoIcon("M5 3v6a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-2 5-2 9h4M19 3v18"),
+    monoIcon("M3 13h18M5 13a7 7 0 0 1 14 0M12 4v2M4 17h16"),
+    monoIcon("M3 11h18a9 9 0 0 1-18 0ZM8 21h8M14 9l5-6")
+  ];
   const num = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:1});
   const fmt = n => num.format(n);
   const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -47,7 +54,7 @@
   function input(label,name,val,min,max,step="any") {return `<label>${label}<input required type="number" inputmode="decimal" name="${name}" value="${esc(val)}" min="${min}" max="${max}" step="${step}"></label>`;}
   function goalScreen(){
     return heading("Quel est ton objectif ?","Choisis ton objectif de départ.","Nutrition · Étape 1 sur 2")+
-      `<div class="nt-stack">${Object.entries(goals).map(([id,[label,desc,icon]])=>`<button type="button" class="nt-goal" data-nt="pickGoal" data-value="${id}" aria-pressed="${goalDraft===id}"><span aria-hidden="true">${icon}</span><span><strong>${label}</strong><small>${desc}</small></span><i aria-hidden="true">${goalDraft===id?"✓":"○"}</i></button>`).join("")}<button class="nt-btn nt-main" data-nt="profile" ${goalDraft?"":"disabled"}>Continuer</button>${button("Entrer mes objectifs moi-même","manual","nt-quiet")}${read().goals?button("Retour","home","nt-quiet"):""}</div>`;
+      `<div class="nt-stack">${Object.entries(goals).map(([id,[label,desc,icon]])=>`<button type="button" class="nt-goal" data-nt="pickGoal" data-value="${id}" aria-pressed="${goalDraft===id}"><span aria-hidden="true">${goalIcons[id] || icon}</span><span><strong>${label}</strong><small>${desc}</small></span><i aria-hidden="true">${goalDraft===id?"✓":"○"}</i></button>`).join("")}<button class="nt-btn nt-main" data-nt="profile" ${goalDraft?"":"disabled"}>Continuer</button>${button("Entrer mes objectifs moi-même","manual","nt-quiet")}${read().goals?button("Retour","home","nt-quiet"):""}</div>`;
   }
   function profileScreen(){
     const p=profileDraft;
@@ -120,7 +127,7 @@
       <div class="nt-between">${button("‹","day","",shift(selected,-1))}<strong>${selected===today?"Aujourd’hui":dateLabel(selected)}</strong>${selected<today?button("›","day","",shift(selected,1)):'<span class="nt-date-spacer" aria-hidden="true"></span>'}</div>
       <div class="nt-card nt-cal">${ring(0,total.values[0],s.goals[0],total.missing[0])}</div>
       <div class="nt-card nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
-      <div class="nt-between"><h3>Mes repas</h3></div>${meals.length?meals.map(m=>{const t=totals(m.entries);return `<button type="button" class="nt-card nt-meal" data-nt="editMeal" data-value="${esc(m.id)}"><span aria-hidden="true">${mealIcons[m.kind]||"🍽️"}</span><span><strong>${esc(m.name)}</strong><small>${t.missing[0]?"≥ ":""}${fmt(t.values[0])} kcal · ${t.missing[1]?"≥ ":""}${fmt(t.values[1])} g de protéines</small></span><span aria-hidden="true">›</span></button>`}).join(""):`<div class="nt-card nt-sub">Aucun repas noté pour cette journée.</div>`}
+      <div class="nt-between"><h3>Mes repas</h3></div>${meals.length?meals.map(m=>{const t=totals(m.entries);return `<button type="button" class="nt-card nt-meal" data-nt="editMeal" data-value="${esc(m.id)}"><span aria-hidden="true">${mealIcons[m.kind]||mealIcons[1]}</span><span><strong>${esc(m.name)}</strong><small>${t.missing[0]?"≥ ":""}${fmt(t.values[0])} kcal · ${t.missing[1]?"≥ ":""}${fmt(t.values[1])} g de protéines</small></span><span aria-hidden="true">›</span></button>`}).join(""):`<div class="nt-card nt-sub">Aucun repas noté pour cette journée.</div>`}
       <div class="nt-footer">${button("＋ Ajouter un repas","newMeal","nt-main")}${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
       <div class="nt-card nt-stack"><div class="nt-between"><h3>Poids et mensurations</h3>${button("Voir le bilan","review")}</div><p class="nt-sub">${due?"C’est le moment de noter ton poids.":last?"Dernière pesée : "+dateLabel(last)+".":"Tu peux noter ton poids si tu le souhaites."}</p>${button("Noter une mesure","weigh")}</div>${foot}</div>`;
   }

@@ -12523,6 +12523,49 @@ function renderFinishAdvice() {
     </section>`;
 }
 
+
+// Compare only against saved, earlier work sets on equivalent equipment.
+function getFinishPersonalRecords(records = state.pendingSession, history = state.history) {
+  const valid = e => !isActivationEntry(e) && isNumericLoad(e.load) && e.load > 0
+    && getRecapEquipmentKey(e) !== null && e.loadEquipment?.profile !== "generic";
+  const key = e => JSON.stringify([getRecapExerciseName(e), e.kind, getRecapEquipmentKey(e)]);
+  const past = new Map(), current = new Map();
+  const started = Math.min(...records.map(e => Date.parse(e.date)).filter(Number.isFinite));
+  for (const e of history) {
+    if (!valid(e) || !(Date.parse(e.date) < started)) continue;
+    const k=key(e); if (!past.has(k)) past.set(k,[]); past.get(k).push(e);
+  }
+  for (const e of records) {
+    if (!valid(e)) continue;
+    const k=key(e); if (!current.has(k)) current.set(k,[]); current.get(k).push(e);
+  }
+  const results=[];
+  for(const [k, rows] of current) {
+    const old=past.get(k); if (!old?.length) continue;
+    const maxOld=Math.max(...old.map(e=>e.load));
+    const best=rows.reduce((a,b)=>a.load>b.load || (a.load===b.load && a.reps>=b.reps) ? a : b);
+    if(best.load>maxOld) {
+      results.push({entry:best, type:"Charge", gain:"+"+formatCompactNumber(best.load-maxOld)+" kg"});continue;
+    }
+    const gains=rows.map(e=>{
+      const comparable=old.filter(prev=>prev.load===e.load); if(!comparable.length) return null;
+      const delta=e.reps-Math.max(...comparable.map(prev=>prev.reps));
+      return delta>0 ? {entry:e,delta} : null;
+    }).filter(Boolean).sort((a,b)=>b.delta-a.delta || b.entry.load-a.entry.load);
+    if(gains.length) results.push({entry:gains[0].entry,type:"Répétitions",gain:"+"+gains[0].delta+" rép."});
+  }
+  return results;
+}
+
+function renderFinishRecords() {
+  const records = getFinishPersonalRecords();
+  const trophy = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v6a4 4 0 0 1-8 0V3ZM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4M12 13v5m-4 3h8m-6-3h4"/></svg>';
+  return `<section class="finish-records ${records.length ? "finish-records--gold" : ""}" aria-label="Records personnels">
+    <div class="finish-records__head"><span class="finish-records__icon">${trophy}</span><div><div class="label">Performances</div><strong>${records.length ? records.length+" nouveau"+(records.length>1?"x":"")+" record"+(records.length>1?"s":"") : "Séance enregistrable"}</strong></div></div>
+    ${records.length ? `<ul>${records.map(r=>`<li><div><strong>${escapeFocusText(r.entry.exercise)}</strong><small>${r.type} · ${escapeFocusText(formatLoad(r.entry.load,r.entry.loadLabel))} × ${r.entry.reps} rép.</small></div><b>${r.gain}</b></li>`).join("")}</ul>` : '<p class="muted">Pas de nouveau record comparable. Chaque séance construit ta progression.</p>'}
+  </section>`;
+}
+
 function renderWorkoutCompletionScreen() {
   const summary = getWorkoutCompletionSummary();
   const lastEntry = getLastPendingEntry();
@@ -12537,7 +12580,7 @@ function renderWorkoutCompletionScreen() {
               ←
             </button>
           </div>
-          <div class="trophy">${theme.mark}</div>
+          <div class="trophy" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="m8 16 6 6 11-13"/><circle cx="16" cy="16" r="13"/></svg></div>
           <div class="stack-sm">
             <h2 class="section-title">Seance terminee</h2>
           </div>
@@ -12566,13 +12609,13 @@ function renderWorkoutCompletionScreen() {
           </button>
         </div>
         <div class="session-finish__hero">
-          <div class="trophy">${theme.mark}</div>
+          <div class="trophy" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="m8 16 6 6 11-13"/><circle cx="16" cy="16" r="13"/></svg></div>
           <div class="stack-sm">
             <div class="session-finish__topline">
               <div class="label">Fin de seance</div>
               <span class="session-finish__day">${state.day}</span>
             </div>
-            <h2 class="section-title session-finish__title">Belle seance.</h2>
+            <h2 class="section-title session-finish__title">Séance terminée.</h2>
             <div class="session-finish__subtag">${finishBadge} - ${theme.cue}</div>
             <div class="muted">${summary.coachLine}</div>
           </div>
@@ -12580,12 +12623,12 @@ function renderWorkoutCompletionScreen() {
 
         <div class="grid-2 session-finish__stats">
           <article class="dashboard-mini-card">
-            <div class="label">Series</div>
+             <div class="label">Séries validées</div>
             <div class="dashboard-mini-card__value">${summary.setCount}</div>
             <div class="dashboard-mini-card__meta">${summary.exerciseCount} exos</div>
           </article>
           <article class="dashboard-mini-card">
-            <div class="label">Duree</div>
+             <div class="label">Durée</div>
             <div class="dashboard-mini-card__value">${summary.durationLabel}</div>
             <div class="dashboard-mini-card__meta">${summary.volumeLabel} de volume</div>
           </article>
@@ -12594,6 +12637,7 @@ function renderWorkoutCompletionScreen() {
         <button class="button button--primary session-finish__save" data-action="finalize-workout">
           Enregistrer la séance
         </button>
+        ${renderFinishRecords()}
         ${renderWorkoutRecap()}
         <details class="finish-coach__details">
           <summary>Détail des charges par série</summary>
@@ -12873,28 +12917,30 @@ function renderEmptyState(title, text, eyebrow = "A venir", accentDay = state.da
   `;
 }
 
+
+function getPremiumPlot(entries, width = 300, height = 140, inset = 12) {
+  const values = entries.map(e => Number(e.chartValue)).filter(Number.isFinite);
+  const max = Math.max(...values, 1);
+  const min = Math.min(0, ...values);
+  const span = max - min || 1;
+  const points = values.map((value,index) => ({
+    x: values.length === 1 ? width / 2 : inset + index * (width - 2*inset) / (values.length-1),
+    y: height - inset - (value-min)/span * (height-2*inset), value
+  }));
+  return { max, min, points, line: points.map(p=>p.x.toFixed(2)+","+p.y.toFixed(2)).join(" ") };
+}
+
 function renderDashboardProgressSparkline(entries = [], metric = "load") {
   if (!entries.length) return "";
-  const max = Math.max(...entries.map((entry) => entry.chartValue || 0), 1);
-
-  return `
-    <div class="progress-overview-spark">
-      ${entries
-        .map((entry, index) => {
-          const height = Math.max(12, Math.round(((entry.chartValue || 0) / max) * 48));
-          return `
-            <div class="progress-overview-spark__col ${index === entries.length - 1 ? "is-latest" : ""}">
-              <span
-                class="progress-overview-spark__bar ${metric === "reps" ? "progress-overview-spark__bar--reps" : ""}"
-                style="height:${height}px"
-              ></span>
-            </div>
-          `;
-        })
-        .join("")}
-    </div>
-  `;
+  const { points, line } = getPremiumPlot(entries, 220, 52, 5);
+  const last = points.at(-1);
+  return `<div class="premium-spark" aria-hidden="true"><svg viewBox="0 0 220 52" preserveAspectRatio="none">
+    <path d="M5 47H215" class="premium-spark__baseline"/>
+    ${points.length > 1 ? `<polygon points="${points[0].x},47 ${line} ${last.x},47" class="premium-spark__area"/><polyline points="${line}" class="premium-spark__line"/>`: ""}
+    <circle cx="${last.x}" cy="${last.y}" r="3" class="premium-spark__point"/>
+  </svg></div>`;
 }
+
 
 function renderDashboardProgressOverview(day = state.day) {
   const cards = getDashboardProgressCards(day);
@@ -12982,43 +13028,36 @@ function renderDashboardProgressOverview(day = state.day) {
   `;
 }
 
+
 function renderChart(preferredKey = "") {
   const chart = getChartData(preferredKey);
-
   if (!chart.entries.length) {
-    return `
-      <div class="chart-empty">
-        <div class="chart-empty__icon">ET</div>
-        <strong>Pas encore de data</strong>
-        <span>Lance deux passages sur le meme exercice pour lire une vraie courbe.</span>
-      </div>
-    `;
+    return `<div class="chart-empty"><div class="chart-empty__icon">ET</div><strong>Pas encore de données</strong><span>Lance deux passages sur le même exercice pour lire une vraie courbe.</span></div>`;
   }
-
-  const max = Math.max(...chart.entries.map((entry) => entry.chartValue), 1);
-
-  return `
-    <div class="chart-bars">
-      ${chart.entries
-        .map((entry, index) => {
-          const height = Math.max(24, Math.round((entry.chartValue / max) * 118));
-          return `
-            <div class="chart-column ${index === chart.entries.length - 1 ? "is-latest" : ""}">
-              <div class="chart-value">${entry.chartValue}${chart.metric === "load" ? "kg" : ""}</div>
-              <div class="chart-track">
-                <div
-                  class="chart-bar ${chart.metric === "reps" ? "chart-bar--reps" : ""}"
-                  style="height:${height}px"
-                ></div>
-              </div>
-              <div class="chart-date">${entry.shortDate}</div>
-            </div>
-          `;
-        })
-        .join("")}
+  const {max,min,points,line} = getPremiumPlot(chart.entries, 300, 128, 12);
+  const values = points.map(p=>p.value);
+  const best = Math.max(...values), last = points.at(-1);
+  const unit = chart.metric === "load" ? "kg" : "rép.";
+  const format = value => Number(value.toFixed(1)).toLocaleString("fr-FR");
+  const area = points.length > 1 ? `<polygon points="${points[0].x},116 ${line} ${last.x},116" class="premium-chart__area"/><polyline points="${line}" class="premium-chart__line"/>` : "";
+  return `<div class="premium-chart">
+    <div class="premium-chart__summary">
+      <div><span>Dernière valeur</span><strong>${format(last.value)} <small>${unit}</small></strong></div>
+      <div class="premium-chart__best"><span>Meilleur point affiché</span><strong>${format(best)} <small>${unit}</small></strong></div>
     </div>
-  `;
+    <div class="premium-chart__plot">
+      <div class="premium-chart__axis"><span>${format(max)}</span><span>${format((max+min)/2)}</span><span>${format(min)}</span></div>
+      <svg viewBox="0 0 300 128" role="img" aria-label="Progression des ${points.length} dernières valeurs, dernière : ${format(last.value)} ${unit}">
+        <path class="premium-chart__grid" d="M12 12H288 M12 64H288 M12 116H288"/>
+        ${area}
+        ${points.map((point,index)=>`<circle class="premium-chart__point ${point.value === best ? "is-best" : ""} ${index === points.length-1 ? "is-last" : ""}" cx="${point.x}" cy="${point.y}" r="${index === points.length-1 ? 4.5 : 3.2}"><title>${escapeFocusText(chart.entries[index].shortDate)} · ${format(point.value)} ${unit}</title></circle>`).join("")}
+      </svg>
+    </div>
+    <div class="premium-chart__dates"><span>${escapeFocusText(chart.entries[0].shortDate)}</span>${points.length > 1 ? `<span>${escapeFocusText(chart.entries.at(-1).shortDate)}</span>` : ""}</div>
+    <details class="premium-chart__values"><summary>Voir toutes les valeurs</summary><ul>${chart.entries.map(entry=>`<li><span>${escapeFocusText(entry.shortDate)}</span><strong>${format(entry.chartValue)} ${unit}</strong></li>`).join("")}</ul></details>
+  </div>`;
 }
+
 
 function renderLifestyleDashboardSection() {
   if (!state.cardioSessions.length && !state.bodyMetrics.length && !state.sessionReviews.length) {
@@ -13722,6 +13761,131 @@ function renderHistoryDetail() {
   `;
 }
 
+
+// Weekly muscle report: derived view only, no new persisted fields.
+const WEEKLY_MUSCLES = Object.freeze({
+  chest: "Pectoraux", back: "Dos", shoulders: "Épaules", biceps: "Biceps",
+  triceps: "Triceps", core: "Abdos", quads: "Quadriceps", hamstrings: "Ischios",
+  glutes: "Fessiers", calves: "Mollets",
+});
+
+function getWeeklyMuscleTargets(exercise) {
+  const name = String(exercise || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  const target = (primary, secondary = []) => ({ primary, secondary });
+  if (/triceps|pushdown/.test(name)) return target(["triceps"]);
+  if (/leg curl|leg flexion|ischio/.test(name)) return target(["hamstrings"]);
+  if (/\bcurl\b/.test(name)) return target(["biceps"]);
+  if (/oiseau|face pull|rear delt|reverse fly/.test(name)) return target(["shoulders"], ["back"]);
+  if (/epaule|deltoide|elevation|overhead press|shoulder press|landmine press/.test(name)) {
+    return target(["shoulders"], /developpe|press/.test(name) ? ["triceps"] : []);
+  }
+  if (/pull.?over/.test(name)) return target(["back"]);
+  if (/rowing|tirage|traction|\brow\b|pulldown|pull.?up/.test(name)) {
+    return target(["back"], /horizontal|rowing|\brow\b/.test(name) ? ["biceps", "shoulders"] : ["biceps"]);
+  }
+  if (/ecarte|pec deck|fly/.test(name)) return target(["chest"]);
+  if (/couche|incline|poitrine|chest press|push.?up|pompes/.test(name)) return target(["chest"], ["triceps", "shoulders"]);
+  if (/hip thrust|abduction|glute bridge|pont fessier/.test(name)) return target(["glutes"], /abduction/.test(name) ? [] : ["hamstrings"]);
+  if (/deadlift|souleve de terre|\brdl\b/.test(name)) return target(["hamstrings", "glutes"], ["back"]);
+  if (/squat|fente|step.?up|lunge/.test(name)) return target(["quads", "glutes"]);
+  if (/leg extension/.test(name)) return target(["quads"]);
+  if (/leg press|presse a cuisse/.test(name)) return target(["quads"], ["glutes"]);
+  if (/mollet|calf|calves/.test(name)) return target(["calves"]);
+  if (/abdo|crunch|gainage|planche|plank/.test(name)) return target(["core"]);
+  return target([]);
+}
+
+function buildWeeklyMuscleReport(program = state.program, history = state.history, now = new Date()) {
+  const start = getStartOfWeek(now);
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  const groups = Object.fromEntries(Object.keys(WEEKLY_MUSCLES).map(key =>
+    [key, { planned: 0, actual: 0, secondary: 0 }]));
+  let planned = 0, actual = 0, unknownPlanned = 0, unknownActual = 0;
+  const isWork = entry => entry && !isActivationEntry(entry)
+    && !/echauffement|warm[- ]?up/i.test(String(entry.series || "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+  function add(entry, type) {
+    // One history row equals one validated set, also for unilateral exercises.
+    const { primary, secondary } = getWeeklyMuscleTargets(entry.exercise);
+    if (type === "actual") {
+      actual++;
+      if (!primary.length) unknownActual++;
+    } else {
+      planned++;
+      if (!primary.length) unknownPlanned++;
+    }
+    for (const key of new Set(primary)) groups[key][type]++;
+    if (type === "actual") {
+      for (const key of new Set(secondary)) if (!primary.includes(key)) groups[key].secondary++;
+    }
+  }
+  for (const rows of Object.values(program || {})) {
+    if (Array.isArray(rows)) for (const entry of rows) if (isWork(entry)) add(entry, "planned");
+  }
+  for (const entry of history || []) {
+    const date = new Date(entry?.date);
+    if (isWork(entry) && Number.isFinite(date.getTime()) && date >= start && date < end && date <= now
+        && Number(entry.reps) > 0) add(entry, "actual");
+  }
+  return { groups, planned, actual, unknownPlanned, unknownActual, start, end };
+}
+
+function renderWeeklyMuscleSilhouette(groups, back = false) {
+  const fill = key => {
+    const row = groups[key];
+    return row.actual ? (row.planned && row.actual >= row.planned ? "#65d3a0" : "#358b66")
+      : row.secondary ? "#566f60" : "#303b36";
+  };
+  const path = (key, d) => '<path d="' + d + '" fill="' + fill(key) + '" stroke="#0f1b16" stroke-width="1.5" stroke-linejoin="round"/>';
+  // Anatomical muscle areas are mirrored: each body region shares the same group result.
+  const pair = (key, d) => path(key, d) + '<g transform="translate(144 0) scale(-1 1)">' + path(key, d) + '</g>';
+  const silhouette = '<path fill="#202c26" stroke="#43574b" stroke-width="1.5" d="M56 42 Q49 47 35 50 Q22 55 18 72 L10 105 3 143 Q1 150 7 153 L15 153 28 116 38 86 43 118 Q43 132 37 151 L38 175 43 216 41 254 52 262 65 254 65 217 72 176 79 217 79 254 92 262 103 254 101 216 106 175 107 151 Q101 132 101 118 L106 86 116 116 129 153 137 153 Q143 150 141 143 L134 105 126 72 Q122 55 109 50 Q95 47 88 42 L88 36 Q96 30 95 17 Q94 3 72 3 Q50 3 49 17 Q48 30 56 36 Z"/>';
+  const upper = back
+    ? pair("back", "M57 47 L70 54 70 122 58 122 Q45 105 43 76 L44 58 Z")
+      + pair("shoulders", "M39 52 Q25 55 20 69 L24 79 42 73 47 58 Z")
+      + pair("triceps", "M21 79 L40 77 30 111 14 107 Z")
+      + pair("glutes", "M43 125 Q57 120 70 129 L70 154 Q54 168 41 151 Z")
+      + pair("hamstrings", "M42 157 Q56 166 69 155 L64 204 48 207 43 184 Z")
+    : pair("chest", "M47 54 Q58 49 70 56 L70 79 Q58 83 44 76 L43 62 Z")
+      + pair("shoulders", "M39 52 Q25 55 20 69 L24 79 42 73 47 58 Z")
+      + pair("biceps", "M21 79 L40 77 30 111 14 107 Z")
+      + pair("core", "M47 83 L70 85 70 126 58 132 46 120 Z")
+      + pair("quads", "M42 147 Q57 135 69 147 L64 204 48 207 43 184 Z");
+  const lower = pair("calves", "M48 211 L63 209 61 240 52 251 46 243 Z");
+  return '<svg class="weekly-muscle-silhouette" viewBox="0 0 144 267" aria-hidden="true">'
+    + silhouette + upper + lower + '</svg>';
+}
+
+function renderWeeklyMuscleReport() {
+  const report = buildWeeklyMuscleReport();
+  const { groups, actual, planned } = report;
+  const sunday = new Date(report.end);
+  sunday.setDate(sunday.getDate() - 1);
+  const short = date => date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const marked = Object.values(groups).filter(row => row.actual || row.secondary).length;
+  const rows = Object.entries(groups).map(([key,row]) => {
+    const ratio = row.planned > 0 ? Math.min(100, 100 * row.actual / row.planned) : row.actual > 0 ? 100 : 0;
+    const hint = row.secondary ? " · +" + row.secondary + " indirectes" : "";
+    return '<div class="weekly-muscle-row"><div class="weekly-muscle-row__top"><strong>'
+      + WEEKLY_MUSCLES[key] + '</strong><span class="weekly-muscle-row__value"><b>' + row.actual
+      + '</b> / ' + row.planned + '</span></div><div class="weekly-muscle-track"><span style="width:'
+      + ratio + '%"></span></div><small>' + (row.planned === 0 ? (row.actual ? "Hors programme" : "Non prévu") : row.actual >= row.planned ? "Prévu atteint" : "Séries directes")
+      + hint + '</small></div>';
+  }).join("");
+  return '<article class="surface surface-pad weekly-muscle-report" aria-label="Bilan musculaire de la semaine">'
+    + '<header class="weekly-muscle-head"><div><div class="label">Cette semaine · ' + short(report.start) + ' – ' + short(sunday)
+    + '</div><h3 class="section-title">Bilan musculaire</h3></div><span class="weekly-muscle-tag">' + marked + '/10 zones</span></header>'
+    + '<div class="weekly-muscle-summary"><strong>' + actual + '<span> / ' + planned + '</span></strong><div>Séries de travail enregistrées<small>Objectif du programme actuel</small></div></div>'
+    + '<div class="weekly-muscle-map"><div>' + renderWeeklyMuscleSilhouette(groups) + '<span>Avant</span></div><div>'
+    + renderWeeklyMuscleSilhouette(groups, true) + '<span>Arrière</span></div></div>'
+    + '<div class="weekly-muscle-legend"><span><i style="background:#65d3a0"></i>Directes prévues atteintes</span><span><i style="background:#358b66"></i>Directes réalisées</span><span><i style="background:#566f60"></i>Indirectes seules</span><span><i style="background:#303b36"></i>Pas encore travaillé</span></div>'
+    + (actual ? "" : '<p class="weekly-muscle-empty">Aucune série enregistrée cette semaine. La silhouette se colore au fil de tes séances sauvegardées.</p>')
+    + '<div class="weekly-muscle-grid">' + rows + '</div>'
+    + '<details class="weekly-muscle-help"><summary>Comment sont comptées les séries ?</summary><p>Du lundi au dimanche, seules les séries de travail enregistrées comptent. Les échauffements sont exclus. Un exercice unilatéral est compté une seule fois par série enregistrée. Les muscles secondaires sont affichés séparément, sans être ajoutés au total direct. Une série peut cibler plusieurs muscles : le total en haut compte chaque série une seule fois. La comparaison suit le programme actuel, même s’il a changé cette semaine.</p></details>'
+    + (report.unknownActual || report.unknownPlanned ? '<p class="weekly-muscle-empty">Muscles non reconnus : ' + report.unknownActual + ' série(s) réalisée(s), ' + report.unknownPlanned + ' prévue(s). Elles restent dans le total global.</p>' : '')
+    + '</article>';
+}
+
 function renderHistory() {
   if (state.historyDetailKey && getHistoryDetailEntries(state.historyDetailKey).length) {
     return renderHistoryDetail();
@@ -13750,6 +13914,7 @@ function renderHistory() {
           <div><strong>${count}</strong><span>Séances au total</span></div>
         </div>
       </article>
+      ${renderWeeklyMuscleReport()}
       <div class="stack-sm">
         <div class="elite-progress__between"><h3 class="section-title">Par type de séance</h3><button class="button button--ghost button--compact" data-action="open-history-section" data-history-section="records">Records</button></div>
         ${cards.length ? cards.map(card => `
