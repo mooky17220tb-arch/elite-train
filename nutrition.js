@@ -34,15 +34,15 @@
   const shift = (key,n) => {const d=new Date(key+"T12:00:00");d.setDate(d.getDate()+n);return dateKey(d)};
   const db = (window.EliteCiqual || []).map(([id,name,...values])=>({id,name,values,search:norm(name),words:queryWords(name)}));
   const foodMap = new Map(db.map(food=>[food.id,food]));
-  const defaults = () => ({goals:null,profile:null,goal:"",meals:[],weigh:[],frequency:7,reviewFrom:null});
+  const defaults = () => ({goals:null,profile:null,goal:"",meals:[],weigh:[],favorites:[],frequency:7,reviewFrom:null});
   const read = () => {
     try {
       const o=JSON.parse(localStorage.getItem(KEY)||"null");
-      if(o && Array.isArray(o.meals) && Array.isArray(o.weigh)) return {...defaults(),...o};
+      if(o && Array.isArray(o.meals) && Array.isArray(o.weigh)) return {...defaults(),...o,favorites:Array.isArray(o.favorites)?o.favorites.filter(validFood):[]};
     } catch {}
     return defaults();
   };
-  let chartMetric="",view="",goalDraft="",profileDraft={},targetDraft=null,mealDraft=null,day="",draw=()=>{},error="";
+  let chartMetric="",chartRange="all",measureDate="",view="",goalDraft="",profileDraft={},targetDraft=null,mealDraft=null,day="",draw=()=>{},error="";
   const page = () => view || (read().goals ? "today" : "goal");
   const write = (current,next) => {
     try {
@@ -54,7 +54,7 @@
   function notice(msg){ error=msg; const el=document.querySelector("#nt-error");if(el) el.textContent=msg; }
   const button = (text,action,cls="",value="") => `<button type="button" class="nt-btn ${cls}" data-nt="${action}" data-value="${esc(value)}">${esc(text)}</button>`;
   const heading = (title,sub="",step="") => `<div class="nt-top"><div>${step?`<div class="nt-flag">${step}</div>`:""}<h2>${title}</h2>${sub?`<p class="nt-sub">${sub}</p>`:""}</div></div>`;
-  const foot = `<p class="nt-sub">Aliments : <a href="https://doi.org/10.57745/RDMHWY" target="_blank" rel="noopener noreferrer">Anses, Ciqual 2025</a>. Données enregistrées sur cet appareil.</p>`;
+  const foot = `<p class="nt-sub">Aliments : <a href="https://doi.org/10.57745/RDMHWY" target="_blank" rel="noopener noreferrer">Anses, Ciqual 2025</a>. Portions usuelles estimées : <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA</a> et <a href="https://www.mangerbouger.fr/" target="_blank" rel="noopener noreferrer">Manger Bouger</a>. Poids réel et étiquette prioritaires. Données enregistrées sur cet appareil.</p>`;
   const form = (id,inside) => `<form id="${id}" class="nt-stack">${inside}<p id="nt-error" class="nt-error" role="status">${esc(error)}</p></form>`;
   function options(items,value) {return items.map(([val,txt])=>`<option value="${val}" ${String(val)===String(value)?"selected":""}>${txt}</option>`).join("");}
   function input(label,name,val,min,max,step="any") {return `<label>${label}<input required type="number" inputmode="decimal" name="${name}" value="${esc(val)}" min="${min}" max="${max}" step="${step}"></label>`;}
@@ -151,7 +151,7 @@
       const entries=meals.filter(m=>m.kind===kind);
       if(!entries.length)return [`<button type="button" class="nt-meal nt-meal-empty" data-nt="newMeal" data-value="${kind}" aria-label="Ajouter : ${name}"><span class="nt-meal-icon" data-kind="${kind}" aria-hidden="true">${mealIcons[kind]}</span><span class="nt-meal-info"><strong>${name}</strong><small>Aucun repas enregistré</small></span><span class="nt-meal-kcal"><strong>—</strong><small>kcal</small></span><span class="nt-meal-chevron" aria-hidden="true">›</span></button>`];
       return entries.map(m=>{
-        const t=totals(m.entries),foods=m.entries.map(e=>e.name).join(", ");
+        const t=totals(m.entries),foods=m.entries.map(e=>e.portion?portionText(amountFor(e),e.portion.short)+" · "+foodTitle(e):foodTitle(e)).join(", ");
         const detail=m.name===name?foods:name+" · "+foods;
         return `<button type="button" class="nt-meal" data-nt="editMeal" data-value="${esc(m.id)}" aria-label="Modifier ${esc(m.name)}"><span class="nt-meal-icon" data-kind="${kind}" aria-hidden="true">${mealIcons[kind]}</span><span class="nt-meal-info"><strong>${esc(m.name)}</strong><small title="${esc(detail)}">${esc(detail)}</small></span><span class="nt-meal-kcal"><strong>${t.missing[0]?"≥ ":""}${fmt(t.values[0])}</strong><small>kcal</small></span><span class="nt-meal-chevron" aria-hidden="true">›</span></button>`;
       });
@@ -175,8 +175,6 @@
     const today=dateKey(), selected=day||today;
     const meals=s.meals.filter(m=>m.day===selected);
     const total=totals(meals.flatMap(m=>m.entries));
-    const last=measurements(s).find(x=>Number.isFinite(x.weight))?.day;
-    const due=s.frequency && (!last || days(today,last)>=s.frequency);
     return `<div class="nt-stack nt-dashboard">
       <div class="nt-dashboard-brand" aria-label="Elite Train">ELITE<span>TRAIN</span></div>
       <div class="nt-dashboard-header"><h2>Nutrition</h2><button class="nt-btn nt-target-button" type="button" data-nt="editTargets">${targetIcon} Mes objectifs</button></div>
@@ -185,14 +183,134 @@
       <div class="nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
       ${mealJournal(meals)}
       <div class="nt-footer nt-dashboard-actions"><div class="nt-sticky-action">${button("＋ Ajouter un repas","newMeal","nt-main")}</div>${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
-      <div class="nt-card nt-stack"><div class="nt-between"><h3>Poids et mensurations</h3>${button("Voir le bilan","review")}</div><p class="nt-sub">${due?"C’est le moment de noter ton poids.":last?"Dernière pesée : "+dateLabel(last)+".":"Tu peux noter ton poids si tu le souhaites."}</p>${button("Noter une mesure","weigh")}</div>${foot}</div>`;
+      ${progressCompact(s)}${foot}</div>`;
+  }
+    // Each food keeps its Ciqual values per 100 g; useful household equivalents are approximate.
+  // Source for eggs and oil: USDA FoodData Central and SR nutrient lists; dairy sizes: Manger Bouger.
+  const gramUnit={key:"g",label:"Grammes",short:"g",factor:1,step:10,initial:100};
+  const u=(key,label,short,factor,initial=1,step=1)=>({key,label,short,factor,initial,step});
+  const piece=(label,factor)=>u("piece",label,"pièce",factor);
+  const spoon=(factor,small)=>[u("tbsp","Cuillère à soupe","c. à s.",factor),u("tsp","Cuillère à café","c. à c.",small)];
+  const portionsById=new Map();
+  function setPortions(ids,...units){for(const id of ids.split(" "))portionsById.set(id,units);}
+  setPortions("22000 22010 22011 22014 22505",u("piece","Œuf entier","œuf",50));
+  setPortions("22001 22008",u("piece","Blanc d’œuf","blanc",33));
+  setPortions("22002 22009",u("piece","Jaune d’œuf","jaune",17));
+  setPortions("22050",u("piece","Œuf de caille","œuf",9));
+  setPortions("17001 17020 17030 17040 17100 17110 17130 17170 17180 17190 17210 17220 17270 17325 17350 17390 17400 17420 17440 17700 17701 17800 17850 17900 16128",...spoon(13.5,4.5),u("ml","Millilitres","ml",0.9,15,5));
+  setPortions("31008",...spoon(21,7));
+  setPortions("31016",...spoon(12.5,4.2));
+  setPortions("30990 30992 30993 30994 30995 30996 30997 30999 31006 31024 31037 31038 31040 31053 31062 31068 31083",...spoon(20,7));
+  setPortions("11054 11079",...spoon(14,4.7));
+  setPortions("16400 16402 16403 16404",u("knob","Noisette de beurre","noisette",10),...spoon(14,4.7));
+  setPortions("19593 19594 19596 19598 19599 19600 19550 19860 19554 19556",u("pot","Pot standard","pot",125));
+  setPortions("19724 19501 19644 19645 19646 19648 19711 19712 19713 19716",gramUnit,u("pot","Pot (repère)","pot",125));
+  setPortions("19010 19016 19023 19024 19033 19037 19038 19041 19042 19050 19051 19060 19200 19201 19202",u("ml","Millilitres","ml",1.03,150,25),u("glass","Verre moyen (150 ml)","verre",154.5));
+  setPortions("2012 2013 2070 2377",u("ml","Millilitres","ml",1.04,150,25),u("glass","Verre (150 ml)","verre",156));
+  setPortions("13005",piece("Banane moyenne (chair)",118));
+  setPortions("13021",piece("Kiwi moyen (chair)",75));
+  setPortions("13034",piece("Orange moyenne (chair)",130));
+  setPortions("13037 13397",piece("Poire moyenne (chair)",170));
+  setPortions("13039 13396",piece("Pomme moyenne (chair)",150));
+  setPortions("13004",piece("Avocat moyen (chair)",150));
+  setPortions("20835",piece("Tomate moyenne",120));
+  setPortions("20009",piece("Carotte moyenne",60));
+  setPortions("7000 7001 7002 7007 7010 7100 7110 7255",u("slice","Tranche (repère)","tranche",30));
+  setPortions("7200 7201 7109 7111 7113 7117 7210",u("slice","Tranche de pain de mie","tranche",25));
+  setPortions("7620 7615 7603 7619 7621 7616",piece("Croissant (repère)",60));
+  setPortions("7730 7733",piece("Pain au chocolat (repère)",70));
+  setPortions("6250 6251 6252 6253 6254 6255 6256 6257 6259",piece("Steak haché (repère)",100));
+  setPortions("28900 28901 28902 28906 28907 28910 28912 28913 28925",u("slice","Tranche de jambon","tranche",40));
+  setPortions("12115 12099",u("portion","Portion de fromage","portion",30));
+  setPortions("15000 15041 15005 15054 15055",u("handful","Poignée (repère)","poignée",30));
+  setPortions("13038 13151 13212",u("pot","Pot de compote (repère)","pot",100));
+  const customUnit=u("custom","Portion personnalisée","portion",100);
+  function portionOptions(e){
+    let suggested=portionsById.get(String(e.id));
+    if(!suggested && foodMap.has(String(e.id))){
+      const n=norm(e.name);
+      if(/^eau (minerale|de source|du robinet)|^eau,/.test(n))suggested=[u("ml","Millilitres","ml",1,200,25),u("glass","Verre (200 ml)","verre",200)];
+      else if(/^(the|cafe|infusion),.*(?:boisson|prepare|infuse)/.test(n))suggested=[u("ml","Millilitres","ml",1,150,25),u("cup","Tasse (150 ml)","tasse",150)];
+      else if(/^jus (?:de |d')/.test(n))suggested=[u("ml","Millilitres","ml",1.04,150,25),u("glass","Verre (150 ml)","verre",156)];
+      else if(/^yaourt (?:ou lait fermente|a la grecque|au lait)/.test(n)&&!n.includes("a boire"))suggested=[u("pot","Pot (repère)","pot",125)];
+    }
+    suggested=suggested||[];
+    return [...new Map([...suggested,gramUnit,{...customUnit,factor:e.portion?.key==="custom"?e.portion.factor:100}].map(x=>[x.key,x])).values()];
+  }
+  function defaultEntry(f){
+    const e={id:foodKey(f),name:f.name,values:[...f.values],grams:100};
+    const option=portionOptions(e)[0];
+    e.grams=option.initial*option.factor;
+    if(option.key!=="g")e.portion={key:option.key,label:option.label,short:option.short,factor:option.factor,amount:option.initial};
+    return e;
+  }
+  const foodKey=e=>String(e.id||"manual:"+norm(e.name)+":"+JSON.stringify(e.values));
+  const copyFood=e=>({id:foodKey(e),name:e.name,values:[...e.values],grams:e.grams,...(e.portion?{portion:{...e.portion}}:{})});
+  const roundAmount=n=>Math.round(n*10000)/10000;
+  function foodUnit(e){return e.portion?{...e.portion,step:portionOptions(e).find(x=>x.key===e.portion.key)?.step||1}:gramUnit;}
+  function amountFor(e){return e.portion?roundAmount(e.grams/e.portion.factor):e.grams;}
+  function setFoodUnit(e,key){
+    const next=portionOptions(e).find(x=>x.key===key);if(!next)return;
+    if(next.key==="g"){delete e.portion;return;}
+    e.portion={key:next.key,label:next.label,short:next.short,factor:next.factor,amount:roundAmount(e.grams/next.factor)};
+  }
+  function recentFoods(s){
+    const seen=new Set(),out=[];
+    for(const m of [...s.meals].reverse().sort((a,b)=>b.day.localeCompare(a.day))){
+      for(const e of [...m.entries].reverse()){
+        const k=foodKey(e);if(!seen.has(k)&&validFood(e)){seen.add(k);out.push(copyFood(e));}
+      }
+    }
+    return out;
+  }
+  const commonFoodIds=["22010","22000","17270","17440","36017","36018","6250","6251","9810","9811","9100","9104","19724","12115","19041","19593","32140","7007","28902","16400","13005"];
+  let foodQuery="",foodTab="all",foodLimit=24;
+  function resetFoodPicker(s){foodQuery="";foodLimit=24;foodTab=s.favorites.length?"favorites":s.meals.length?"recent":"all";}
+  function findReusableFood(key,s){
+    const favored=s.favorites.find(e=>foodKey(e)===key),recent=recentFoods(s).find(e=>foodKey(e)===key),catalog=foodMap.get(key);
+    return foodTab==="favorites"?favored||catalog||recent:foodTab==="recent"?recent||catalog||favored:catalog||favored||recent;
+  }
+  const starIcon=monoIcon("M12 3.5l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z");
+  const portionText=(amount,short)=>fmt(amount)+" "+(amount>1&&["œuf","pièce","pot","tranche","portion","poignée","verre","noisette","blanc","jaune"].includes(short)?short+"s":short);
+  const isFavorite=(s,e)=>s.favorites.some(f=>foodKey(f)===foodKey(e));
+  function starButton(s,e,index=null){
+    const active=isFavorite(s,e);
+    return `<button type="button" class="nt-favorite ${active?"is-favorite":""}" data-nt="toggleFavorite" data-value="${esc(foodKey(e))}" ${index!==null?`data-index="${index}"`:""} aria-pressed="${active}" aria-label="${active?"Retirer des favoris":"Ajouter aux favoris"} : ${esc(e.name)}">${starIcon}</button>`;
+  }
+  const foodTitle=f=>String(f.id)==="19724"?"Skyr nature (repère Ciqual)":f.name;
+  function foodRow(f,s){
+    const e=Number.isFinite(f.grams)?f:defaultEntry(f),unit=foodUnit(e);
+    const portionLabel=Number.isFinite(f.grams)?`${portionText(amountFor(e),unit.short)} · ${fmt(e.grams)} g`:unit.key==="g"?"":`1 ${unit.short} ≈ ${fmt(unit.factor)} g`;
+    const kcal=f.values[0]===null?"—":fmt(f.values[0])+" kcal / 100 g";
+    return `<div class="nt-food-result"><button type="button" class="nt-food-pick" data-nt="pickFood" data-value="${esc(foodKey(f))}" aria-label="Ajouter ${esc(foodTitle(f))}"><span><strong>${esc(foodTitle(f))}</strong><small>${esc(kcal)}${portionLabel?" · "+esc(portionLabel):""}</small></span><i aria-hidden="true">＋</i></button>${starButton(s,f)}</div>`;
+  }
+  function foodPicker(s){
+    return `<div class="nt-card nt-stack nt-food-picker"><label>Rechercher un aliment<input id="nt-food-search" type="search" placeholder="Ex. œuf, huile olive, steak…" value="${esc(foodQuery)}" autocomplete="off" spellcheck="false"></label>
+      <div class="nt-food-tabs" aria-label="Filtres aliments">${[["all","Tous"],["favorites","★ Favoris"],["recent","Récents"]].map(([key,title])=>`<button type="button" class="nt-btn" data-nt="foodTab" data-value="${key}" aria-pressed="${foodTab===key}">${title}${key==="favorites"&&s.favorites.length?` · ${s.favorites.length}`:""}</button>`).join("")}</div>
+      <div id="nt-results" class="nt-search-results" aria-live="polite">${foodResults(foodQuery,s)}</div>
+      <p class="nt-sub">Une étoile et l’aliment reste dans tes favoris.</p>${button("Ajouter un aliment manuel","customFood","nt-quiet")}</div>`;
+  }
+  function foodResults(q,s){
+    const searched=queryWords(q).length>0;
+    const source=foodTab==="favorites"?s.favorites:foodTab==="recent"?recentFoods(s):null;
+    let results=source?(searched?rankFoods(q,source):source):searched?findFoods(q,s):commonFoodIds.map(id=>foodMap.get(id)).filter(Boolean);
+    const title=foodTab==="favorites"?"Mes favoris":foodTab==="recent"?"Derniers aliments":searched?`${results.length} résultat${results.length===1?"":"s"}`:"Aliments courants";
+    return `<div class="nt-food-result-title">${title}</div>`+(results.length?results.slice(0,foodLimit).map(f=>foodRow(f,s)).join("")+(results.length>foodLimit?button("Voir plus de résultats","moreFood","nt-quiet"):""):`<p class="nt-sub nt-food-empty">${foodTab==="favorites"?"Aucun favori correspondant. Touche une étoile pour enregistrer un aliment.":foodTab==="recent"?"Aucun aliment récent correspondant.":'Aucun résultat dans Ciqual. Essaie un terme plus court ou ajoute ton produit depuis son étiquette.'}</p>`);
+  }
+  function portionRow(e,i,s){
+    const unit=foodUnit(e),amount=amountFor(e),energy=e.values[0]===null?"—":fmt(e.values[0]*e.grams/100)+" kcal";
+    return `<div class="nt-food-entry"><div class="nt-entry-head"><div><strong>${esc(foodTitle(e))}</strong><small class="nt-entry-energy" data-index="${i}">${energy}</small></div>${starButton(s,e,i)}<button class="nt-btn nt-entry-remove" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>
+      <div class="nt-entry-controls"><label>Unité<select name="unit${i}" data-portion-index="${i}">${portionOptions(e).map(o=>`<option value="${o.key}" ${o.key===unit.key?"selected":""}>${esc(o.label)}</option>`).join("")}</select></label>
+      <div class="nt-portion-control"><span>Quantité</span><div class="nt-stepper"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="-1" aria-label="Diminuer ${esc(e.name)}">−</button><input required aria-label="Quantité de ${esc(e.name)} en ${esc(unit.label)}" type="number" inputmode="decimal" min="0.0001" max="${5000/unit.factor}" step="any" name="grams${i}" value="${amount}"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="1" aria-label="Augmenter ${esc(e.name)}">+</button></div></div></div>
+      ${unit.key==="custom"?`<label class="nt-custom-portion">Poids d’une portion (g)<input required type="number" min="0.1" max="5000" step="any" name="factor${i}" inputmode="decimal" value="${unit.factor}"></label>`:""}
+      <p class="nt-sub nt-portion-hint" data-index="${i}">${unit.key==="g"?"Pesé en grammes":`1 ${esc(unit.short)} ≈ ${fmt(unit.factor)} g · Total : ${fmt(e.grams)} g`}</p></div>`;
   }
   function mealEditor(){
-    return heading(mealDraft.id?"Modifier le repas":"Ajouter un repas","Choisis l’aliment cru ou cuit selon la façon dont tu l’as pesé.")+
+    const s=read();
+    return heading(mealDraft.id?"Modifier le repas":"Ajouter un repas","Recherche, choisis tes portions et retrouve tes favoris. Sélectionne cru ou cuit selon ce que tu as pesé.")+
       form("nt-meal",`<div class="nt-card nt-grid"><label>Repas<select name="kind">${options(mealNames.map((x,i)=>[i,x]),mealDraft.kind)}</select></label><label>Nom du repas<input name="name" maxlength="60" placeholder="Facultatif" value="${esc(mealDraft.name)}"></label></div>
-      <div class="nt-card nt-stack"><label>Chercher un aliment<input id="nt-food-search" type="search" placeholder="Ex. pâtes cuites, steak haché…" autocomplete="off"></label><div id="nt-results" class="nt-search-results"></div>
-      <p class="nt-sub">Ou ajoute un produit à partir de son étiquette.</p>${button("Ajouter un aliment manuel","customFood")}</div>
-      <div class="nt-card nt-portions">${mealDraft.entries.map((e,i)=>`<div class="nt-line"><strong>${esc(e.name)}</strong><div class="nt-portion-control"><span>Grammes</span><div class="nt-stepper"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="-10" aria-label="Retirer 10 grammes de ${esc(e.name)}">−</button><input required aria-label="Quantité de ${esc(e.name)} en grammes" type="number" inputmode="decimal" min="0.1" max="5000" step="any" name="grams${i}" value="${esc(e.grams)}"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="10" aria-label="Ajouter 10 grammes de ${esc(e.name)}">+</button></div></div><button class="nt-btn" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>`).join("")||'<p class="nt-sub">Ajoute un aliment pour voir les totaux.</p>'}
+      ${foodPicker(s)}
+      <div class="nt-card nt-portions"><div class="nt-food-result-title">Dans ce repas · ${mealDraft.entries.length} aliment${mealDraft.entries.length===1?"":"s"}</div>${mealDraft.entries.map((e,i)=>portionRow(e,i,s)).join("")||'<p class="nt-sub">Ajoute un aliment pour voir les totaux.</p>'}
       <p id="nt-total" class="nt-sub" aria-live="polite">${mealTotal()}</p></div>
       <button class="nt-btn nt-main" ${mealDraft.entries.length?"":"disabled"}>Enregistrer le repas</button>${mealDraft.id?button("Supprimer ce repas","deleteMeal","nt-danger"):""}${button("Annuler","home","nt-quiet")}${foot}`);
   }
@@ -211,37 +329,108 @@
     }).slice(0,15);
     return heading("Reprendre un repas","Tu pourras ajuster les quantités avant d’enregistrer.")+`<div class="nt-stack">${recent.map(m=>button(m.name+" · "+dateLabel(m.day),"copyMeal","nt-result",m.id)).join("")}${button("Retour","home","nt-quiet")}</div>`;
   }
-  function measurementsChart(rows){
-    const choices=measures.map(([key,label,unit]) => ({
-      key,label,unit,points:rows.filter(r=>Number.isFinite(r[key])).reverse().slice(-16),
-    }));
-    const firstReady=choices.find(x=>x.points.length>=4);
-    if(!firstReady)return rows.length?`<div class="nt-card nt-sub">Les courbes s’affichent à partir de quatre relevés à des dates différentes pour une même mesure.</div>`:"";
-    const metric=choices.find(x=>x.key===chartMetric)||firstReady;
-    const tabs=`<div class="nt-plot-tabs">${choices.map(x=>`<button class="nt-btn" type="button" data-nt="measureChart" data-value="${x.key}" aria-pressed="${x.key===metric.key}">${x.label}</button>`).join("")}</div>`;
-    if(metric.points.length<4) return `<div class="nt-card nt-stack"><h3>Évolution</h3>${tabs}<p class="nt-sub">${metric.points.length} / 4 relevés pour afficher cette courbe.</p></div>`;
-    const points=metric.points, first=points[0],last=points.at(-1), key=metric.key;
-    const values=points.map(p=>p[key]), min=Math.min(...values),max=Math.max(...values);
-    const spread=Math.max(max-min,1), middle=(max+min)/2, low=middle-spread*.62, high=middle+spread*.62;
-    const coord=p=>[12+days(p.day,first.day)/days(last.day,first.day)*296,105-(p[key]-low)/(high-low)*90];
-    const net=Math.round((last[key]-first[key])*10)/10;
-    return `<div class="nt-card nt-stack"><h3>Évolution</h3>${tabs}
-       <div class="nt-between"><strong>${fmt(last[key])} ${metric.unit}</strong><span class="nt-sub">${net>0?"+":""}${fmt(net)} ${metric.unit} sur la période</span></div>
-       <svg class="nt-plot" viewBox="0 0 320 120" role="img" aria-label="${metric.label} : ${fmt(first[key])} à ${fmt(last[key])} ${metric.unit} du ${dateLabel(first.day)} au ${dateLabel(last.day)}"><path class="nt-plot__grid" d="M12 15H308 M12 60H308 M12 105H308"></path><polyline points="${points.map(coord).map(pair=>pair.join(",")).join(" ")}"></polyline>${points.map(p=>{const [x,y]=coord(p);return `<circle cx="${x}" cy="${y}" r="3.1"><title>${dateLabel(p.day)} : ${fmt(p[key])} ${metric.unit}</title></circle>`;}).join("")}</svg>
-       <div class="nt-between nt-sub"><span>${dateLabel(first.day)}</span><span>${dateLabel(last.day)}</span></div></div>`;
+  // Visual progress is independent from the conservative 4-week nutrition adjustment.
+  // Never synthesize measurements, dates, trends or target weight.
+  const ranges=[["28","4 sem."],["90","3 mois"],["all","Tout"]];
+  const measureSymbols={weight:monoIcon("M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm3 6a4 4 0 0 1 8 0m-4 0 2-2"),waist:monoIcon("M4 8h16v8H4zM7 8v4m4-4v3m4-3v4m3-4v3"),arms:monoIcon("M4 17c0-4 2-6 4-8l2-4 3 2-2 5c4-3 9-1 9 3 0 4-4 6-10 6-3 0-5-1-6-4Z"),thighs:monoIcon("M8 3h8l2 7-3 11h-3l1-9-2 1-1 8H7L6 10Z")};
+  const trendIcon=monoIcon("M3 17l6-6 4 4 8-9m-6 0h6v6");
+  const checkIcon=monoIcon("M5 12l4 4L19 6");
+  const signed=(n,unit)=> (n>0?"+":n<0?"−":"")+fmt(Math.abs(n))+" "+unit;
+  // Dates from both existing storage locations are merged by date, without changing either store.
+  function metricPoints(rows,key){
+    return rows.filter(r=>isDate(r.day)&&r.day<=dateKey()&&Number.isFinite(r[key])&&r[key]>0).sort((a,b)=>a.day.localeCompare(b.day));
+  }
+  const roundedDelta=(a,b)=>Math.round((a-b)*10)/10;
+  function graph(points,key,unit,hasAny=false){
+    const W=320,H=152,xL=37,xR=306,yT=17,yB=125;
+    const label=measures.find(x=>x[0]===key)?.[1]||"Mesure";
+    if(!points.length)return `<div class="nt-measure-empty-chart" role="img" aria-label="Aucun relevé dans cette période"><svg viewBox="0 0 320 144" aria-hidden="true"><path d="M37 18H306M37 72H306M37 126H306" class="nt-measure-gridline"/><path d="M37 126V18" class="nt-measure-axis"/><circle cx="171" cy="72" r="13" class="nt-empty-mark"/><path d="M171 66v12m-6-6h12" class="nt-empty-plus"/></svg><div>${hasAny?"Aucun relevé dans cette période":"Ton premier point de repère"}<br><small>${hasAny?"Essaie une période plus large.":"La courbe se construit avec tes mesures."}</small></div></div>`;
+    const first=points[0],last=points.at(-1),values=points.map(p=>p[key]);
+    const vmin=Math.min(...values),vmax=Math.max(...values);
+    // Axis has units and explicit bounds; keep a sensible minimum range even with tiny fluctuations.
+    const minSpan=key==="weight"?2:3;
+    const span=Math.max(vmax-vmin,minSpan),center=(vmin+vmax)/2;
+    const low=points.length===1?center-span*.75:Math.floor((center-span*.67)*2)/2,high=points.length===1?center+span*.75:Math.ceil((center+span*.67)*2)/2;
+    const duration=Math.max(1,days(last.day,first.day));
+    const coord=p=>[points.length===1?(xL+xR)/2:xL+days(p.day,first.day)/duration*(xR-xL),yB-(p[key]-low)/(high-low)*(yB-yT)];
+    const locations=points.map(coord), path=locations.map(([x,y],i)=>(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)).join(" ");
+    const area=points.length>1?`<path class="nt-measure-area" d="${path} L${locations.at(-1)[0].toFixed(2)} ${yB} L${locations[0][0].toFixed(2)} ${yB} Z" fill="url(#ntMeasureFade)"/>`:"";
+    const ticks=[high,(high+low)/2,low].map((n,i)=>{const y=yT+(yB-yT)*i/2;return `<path class="nt-measure-gridline" d="M${xL} ${y}H${xR}"/><text class="nt-measure-axislabel" x="30" y="${y+3}" text-anchor="end">${fmt(n)}</text>`;}).join("");
+    const [lx,ly]=locations.at(-1);
+    const valueLabel=fmt(last[key]),labelWidth=Math.max(29,valueLabel.length*6.5+10),labelX=Math.min(xR-labelWidth/2,Math.max(xL+labelWidth/2,lx)),labelY=Math.max(13,ly-17);
+    const dots=(points.length<=18?locations:locations.filter((_,i)=>i===0||i===locations.length-1||i%Math.ceil(locations.length/18)===0)).map(([x,y])=>`<circle class="nt-measure-dot" cx="${x}" cy="${y}" r="3.1"/>`).join("");
+    const chartDate=d=>dateLabel(d)+(first.day.slice(0,4)!==last.day.slice(0,4)||d.slice(0,4)!==dateKey().slice(0,4)?" "+d.slice(0,4):"");
+    const dates=points.length===1?`<span>${chartDate(first.day)}</span>`:`<span>${chartDate(first.day)}</span><span>${chartDate(last.day)}</span>`;
+    return `<div class="nt-measure-plot"><svg class="nt-measure-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)} : ${fmt(first[key])} ${unit} le ${dateLabel(first.day)}${points.length>1?", puis "+fmt(last[key])+" "+unit+" le "+dateLabel(last.day):", premier relevé"}"><defs><linearGradient id="ntMeasureFade" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#54cc8b" stop-opacity=".24"/><stop offset="100%" stop-color="#54cc8b" stop-opacity="0"/></linearGradient></defs>
+      ${ticks}<path class="nt-measure-axis" d="M${xL} ${yT}V${yB}H${xR}"/>${area}
+      ${points.length>1?`<path class="nt-measure-path" d="${path}"/>`:`<path class="nt-measure-reference" d="M${xL} ${ly}H${xR}"/>`}
+      ${dots}<circle class="nt-measure-last-halo" cx="${lx}" cy="${ly}" r="9"/><circle class="nt-measure-last" cx="${lx}" cy="${ly}" r="4.7"/>
+      <rect class="nt-measure-label-bg" x="${labelX-labelWidth/2}" y="${labelY-10}" width="${labelWidth}" height="15" rx="5"/><text class="nt-measure-last-label" x="${labelX}" y="${labelY}" text-anchor="middle">${valueLabel}</text></svg><div class="nt-measure-period ${points.length===1?"is-single":""}">${dates}</div></div>`;
+  }
+  function metricCard(rows){
+    const selected=measures.find(x=>x[0]===chartMetric)||measures.find(x=>metricPoints(rows,x[0]).length)||measures[0];
+    const [key,label,unit]=selected,all=metricPoints(rows,key);
+    const points=chartRange==="all"?all:all.filter(p=>days(dateKey(),p.day)<Number(chartRange));
+    const current=all.at(-1),first=all[0],last=points.at(-1),previous=points[0],variation=points.length>1?roundedDelta(last[key],previous[key]):null;
+    const count=points.length,allDelta=all.length>1?signed(roundedDelta(current[key],first[key]),unit):"—";
+    const previousDelta=all.length>1?signed(roundedDelta(current[key],all.at(-2)[key]),unit):"—";
+    const stat1=count===1?"Point de départ":chartRange==="all"?"Depuis le début":"Variation sur la période";
+    const stat2=chartRange==="all"&&all.length>1?"Depuis le précédent":"Depuis le début";
+    return `<article class="nt-card nt-progress-hero" aria-label="Courbe de progression">
+      <div class="nt-progress-kicker"><span>${measureSymbols[key]} ${esc(label)} actuel</span><span class="nt-progress-pill">${all.length?all.length+" relevé"+(all.length===1?"":"s"):"À commencer"}</span></div>
+      <div class="nt-progress-value">${current?fmt(current[key]):"—"} <small>${unit}</small></div>
+      <div class="nt-progress-caption">${current?"Dernier relevé le "+dateLabel(current.day):"Ajoute ta première mesure pour démarrer."}</div>
+      <div class="nt-metric-tabs" aria-label="Mesure affichée">${measures.map(([k,l])=>`<button type="button" class="nt-btn" data-nt="measureChart" data-value="${k}" aria-pressed="${k===key}">${k==="waist"?"Taille":k==="arms"?"Bras":k==="thighs"?"Cuisses":l}</button>`).join("")}</div>
+      <div class="nt-range-tabs" aria-label="Période de la courbe">${ranges.map(([k,l])=>`<button type="button" data-nt="measureRange" data-value="${k}" aria-pressed="${chartRange===k}">${l}</button>`).join("")}</div>
+      ${graph(points,key,unit,all.length>0)}
+      <div class="nt-progress-statline"><div><small>${stat1}</small><strong>${variation!==null?signed(variation,unit):count===1?fmt(points[0][key])+" "+unit:"—"}</strong></div><div><small>${stat2}</small><strong>${chartRange==="all"?previousDelta:allDelta}</strong></div></div>
+      ${count===1?'<p class="nt-progress-footnote">Le prochain relevé montrera la première variation. Aucun écart n’est estimé.</p>':!count&&all.length?'<p class="nt-progress-footnote">Aucun relevé sur cette période. Choisis « Tout » pour retrouver tes données.</p>':""}
+    </article>`;
+  }
+  function consistencyCard(s,rows){
+    const points=metricPoints(rows,"weight"),count=points.length,last=points.at(-1);
+    const next=last&&s.frequency?shift(last.day,s.frequency):null;
+    const today=dateKey(),remaining=next?Math.max(0,days(next,today)):null;
+    const milestones=Math.min(count,4);
+    const message=count===0?"Une première pesée suffit pour créer ton point de départ.":count===1?"Ton suivi est lancé. Garde des conditions de mesure similaires.":count<4?"Chaque pesée ajoute un nouveau point à ton parcours.":"Tes repères s’accumulent. Continue à observer la tendance, pas le chiffre du jour.";
+    const nextText=!s.frequency?"À ton rythme":!last?"Dès que tu es prêt":remaining===0?"À noter aujourd’hui":remaining===1?"Demain, "+dateLabel(next):"Dans "+remaining+" j · "+dateLabel(next);
+    return `<article class="nt-card nt-progress-consistency"><div class="nt-progress-kicker"><span>${trendIcon} Ton parcours</span><span class="nt-progress-pill">${count} pesée${count===1?"":"s"}</span></div>
+       <div class="nt-milestones" aria-label="${milestones} des quatre premiers repères enregistrés">${[1,2,3,4].map(n=>`<div class="nt-milestone ${n<=milestones?"is-done":n===milestones+1?"is-next":""}"><span>${n<=milestones?checkIcon:n}</span><small>Pesée ${n}</small></div>`).join("")}</div>
+       <p class="nt-progress-caption">${message}</p><div class="nt-next-measure"><div><small>Prochaine pesée</small><strong>${nextText}</strong></div><span>${s.frequency===7?"Chaque semaine":s.frequency===15?"Tous les 15 jours":"Rappel désactivé"}</span></div>
+    </article>`;
+  }
+  function measurementsOverview(rows){
+    return `<section class="nt-stack nt-measure-overview"><div class="nt-between"><h3>Mes mensurations</h3><span class="nt-sub">Depuis le début</span></div><div class="nt-measure-tiles">${measures.filter(([key])=>key!=="weight").map(([key,label,unit])=>{
+      const points=metricPoints(rows,key),last=points.at(-1),first=points[0];
+      return `<button type="button" class="nt-measure-tile" data-nt="measureChart" data-value="${key}" aria-label="Afficher l’évolution : ${label}"><span class="nt-measure-tile-icon">${measureSymbols[key]}</span><span class="nt-measure-tile-name">${label}</span><strong>${last?fmt(last[key]):"—"} <small>${unit}</small></strong><span class="nt-measure-tile-delta">${points.length>1?signed(roundedDelta(last[key],first[key]),unit):last?"Point de départ":"À mesurer"}</span></button>`;
+    }).join("")}</div></section>`;
+  }
+  function progressCompact(s){
+    const rows=measurements(s),points=metricPoints(rows,"weight"),last=points.at(-1),first=points[0];
+    const due=s.frequency&&(!last||days(dateKey(),last.day)>=s.frequency);
+    const miniPoints=points.slice(-9),min=miniPoints.length?Math.min(...miniPoints.map(p=>p.weight)):0,max=miniPoints.length?Math.max(...miniPoints.map(p=>p.weight)):0,span=Math.max(2,max-min),mid=(min+max)/2;
+    const xy=miniPoints.map((p,i)=>[miniPoints.length===1?46:6+days(p.day,miniPoints[0].day)/Math.max(1,days(miniPoints.at(-1).day,miniPoints[0].day))*80,25-(p.weight-mid)/span*36]);
+    const mini=`<svg viewBox="0 0 92 50" class="nt-mini-weight" aria-hidden="true"><path d="M6 9H86M6 25H86M6 41H86" class="nt-measure-gridline"/>${xy.length>1?`<polyline points="${xy.map(x=>x.join(",")).join(" ")}" class="nt-measure-path"/>`:""}${xy.length?`<circle cx="${xy.at(-1)[0]}" cy="${xy.at(-1)[1]}" r="4" class="nt-measure-last"/>`:'<circle cx="46" cy="25" r="4" class="nt-empty-mark"/>'}</svg>`;
+    return `<article class="nt-card nt-progress-compact"><div class="nt-progress-kicker"><span>${measureSymbols.weight} Suivi du poids</span><span class="nt-progress-pill">${due?"Pesée à noter":"Mon suivi"}</span></div>
+      <button type="button" class="nt-progress-compact-link" data-nt="review" aria-label="Voir mon suivi du poids"><div><div class="nt-progress-compact-value">${last?fmt(last.weight):"—"} <small>kg</small></div><small>${points.length>1?signed(roundedDelta(last.weight,first.weight),"kg")+" depuis le début":last?"Premier repère enregistré":"Prêt pour ton premier relevé"}</small></div>${mini}<i aria-hidden="true">›</i></button>
+      <div class="nt-progress-compact-actions">${button("Voir mon suivi","review")}${button("+ Noter une mesure","weigh","nt-main")}</div></article>`;
+  }
+  function historyMeasures(rows){
+    if(!rows.length)return "";
+    return `<section class="nt-card nt-stack nt-measure-history"><div class="nt-between"><h3>Historique</h3><span class="nt-sub">${rows.length} relevé${rows.length===1?"":"s"}</span></div>${rows.slice(0,10).map(row=>`<button type="button" class="nt-measure-history-row" data-nt="editMeasure" data-value="${row.day}" aria-label="Modifier le relevé du ${dateLabel(row.day)}"><span class="nt-history-date"><strong>${dateLabel(row.day)}</strong><small>${row.day.slice(0,4)}</small></span><span>${Number.isFinite(row.weight)?`<strong>${fmt(row.weight)} kg</strong>`:"<strong>Mensurations</strong>"}<small>${measures.filter(([key])=>key!=="weight"&&Number.isFinite(row[key])).map(([key,label,unit])=>`${label} ${fmt(row[key])} ${unit}`).join(" · ")||"Pesée"}</small></span><i aria-hidden="true">›</i></button>`).join("")}${rows.length>10?`<details class="nt-older-measures"><summary>Relevés plus anciens (${rows.length-10})</summary>${rows.slice(10).map(row=>button(dateLabel(row.day)+" "+row.day.slice(0,4)+(row.weight?" · "+fmt(row.weight)+" kg":""),"editMeasure","nt-result",row.day)).join("")}</details>`:""}</section>`;
   }
   function weighScreen(s){
-    const today=dateKey(), rows=measurements(s);
-    const fields = measures.map(([key,label,unit,min,max]) =>
-      `<label>${label} (${unit})<input type="number" inputmode="decimal" name="${key}" min="${min}" max="${max}" step="0.1" value="${esc(rows.find(x=>x.day===today)?.[key])}"></label>`).join("");
-    return heading("Poids et mensurations","Renseigne seulement ce que tu as mesuré.")+
-      form("nt-weigh",`<div class="nt-card nt-stack"><label>Date<input type="date" name="day" required value="${today}" max="${today}"></label><div class="nt-grid">${fields}</div></div>
-       <button class="nt-btn nt-main">Enregistrer la mesure</button>${button("Retour","home","nt-quiet")}`)+
-       measurementsChart(rows)+(rows.length?`<div class="nt-card nt-stack"><h3>Dernières mesures</h3>${rows.slice(0,8).map(x=>`<div><strong>${dateLabel(x.day)}</strong><p class="nt-sub">${measures.filter(([key])=>Number.isFinite(x[key])).map(([key,label,unit])=>`${label} : ${fmt(x[key])} ${unit}`).join(" · ")}</p></div>`).join("")}</div>`:"");
+    const today=dateKey(),selected=measureDate||today,rows=measurements(s);
+    const row=rows.find(x=>x.day===selected);
+    const fields=measures.map(([key,label,unit,min,max])=>
+      `<label class="nt-measure-input"><span>${measureSymbols[key]}${label}</span><div><input type="number" inputmode="decimal" name="${key}" min="${min}" max="${max}" step="0.1" placeholder="—" value="${esc(row?.[key])}"><small>${unit}</small></div></label>`).join("");
+    return heading(row?"Modifier le relevé":"Nouvelle mesure","Note seulement les mesures que tu as prises.")+
+      form("nt-weigh",`<div class="nt-card nt-stack nt-measure-form"><label>Date<input type="date" name="day" required value="${selected}" max="${today}"></label><div class="nt-grid">${fields}</div><p class="nt-sub">Compare tes mesures dans des conditions similaires. Une variation ponctuelle ne définit pas ta progression.</p></div>
+        <button class="nt-btn nt-main">Enregistrer la mesure</button>${button("Retour au suivi","review","nt-quiet")}`);
   }
   function review(s,today=dateKey()){
     const age=s.reviewFrom?days(today,s.reviewFrom):0;
-    if(age<28)return {message:`Premier bilan dans ${28-age} j. Une pesée par semaine donne un repère plus fiable qu’un seul chiffre.`};
+    if(age<28)return {message:`Ajustement des objectifs dans ${28-age} j au plus tôt. Tes mesures sont déjà visibles dans le suivi.`};
     const ws=measurements(s).filter(r=>Number.isFinite(r.weight) && days(today,r.day)>=0 && days(today,r.day)<=27).sort((a,b)=>a.day.localeCompare(b.day));
     if(ws.length<4||days(ws.at(-1).day,ws[0].day)<18)return {message:"Pas assez de recul sur les pesées pour proposer un ajustement."};
     const first=ws.filter(w=>days(today,w.day)>=14),second=ws.filter(w=>days(today,w.day)<14);
@@ -263,8 +452,19 @@
     return {change,delta,message:s.goal==="gain"?"La balance ne mesure pas le muscle. Vérifie aussi tes progrès en séance avant de décider.":"La tendance de poids et les repas notés permettent de proposer un petit ajustement."};
   }
   function reviewScreen(s){
-    const x=review(s);
-    return heading("Bilan nutrition","La tendance compte plus qu’une seule pesée.")+`<div class="nt-card nt-stack">${x.change===undefined?"":`<strong>Tendance : ${x.change>0?"+":""}${fmt(x.change)} kg entre les deux quinzaines.</strong>`}<p>${x.message}</p>${x.delta?`<p>${fmt(s.goals[0])} → <strong>${fmt(s.goals[0]+x.delta)} kcal par jour</strong></p><p class="nt-sub">Protéines et lipides inchangés. Glucides : ${fmt(s.goals[2])} → ${fmt(s.goals[2]+x.delta/4)} g.</p>${button("Appliquer l’ajustement","applyReview","nt-main")}`:""}${button("Retour","home","nt-quiet")}<p id="nt-error" class="nt-error" role="status">${esc(error)}</p></div>`;
+    const rows=measurements(s),x=review(s);
+    return heading("Ma progression","Poids, mensurations et régularité. Chaque relevé compte.","Nutrition · Suivi")+
+      `<div class="nt-stack nt-progress-screen">
+      ${metricCard(rows)}
+      ${button("+ Noter une mesure","weigh","nt-main")}
+      ${consistencyCard(s,rows)}
+      ${measurementsOverview(rows)}
+      ${historyMeasures(rows)}
+      <div class="nt-card nt-stack nt-coaching-review"><div class="nt-progress-kicker"><span>${targetIcon} Bilan nutrition</span><span class="nt-progress-pill">4 semaines</span></div>
+      ${x.change===undefined?"":`<strong>Variation moyenne : ${signed(x.change,"kg")} entre les deux quinzaines.</strong>`}<p>${x.message}</p>
+      ${x.delta?`<p>${fmt(s.goals[0])} → <strong>${fmt(s.goals[0]+x.delta)} kcal par jour</strong></p><p class="nt-sub">Protéines et lipides inchangés. Glucides : ${fmt(s.goals[2])} → ${fmt(s.goals[2]+x.delta/4)} g.</p>${button("Appliquer l’ajustement","applyReview","nt-main")}`:""}
+      <p class="nt-sub">Les objectifs ne changent pas automatiquement. Le poids seul ne permet pas de mesurer la masse musculaire.</p><p id="nt-error" class="nt-error" role="status">${esc(error)}</p></div>
+      ${button("Retour à Nutrition","home","nt-quiet")}</div>`;
   }
   function render(){
     const s=read(),current=page();
@@ -277,7 +477,19 @@
   function capture(formEl){
     if(!formEl||!mealDraft)return;
     const f=new FormData(formEl); mealDraft.kind=Number(f.get("kind"))||0;mealDraft.name=String(f.get("name")||"").trim();
-    mealDraft.entries.forEach((e,i)=>{const g=f.get("grams"+i);if(g!==null&&g!=="")e.grams=Number(g)});
+    mealDraft.entries.forEach((e,i)=>{
+      const amount=Number(f.get("grams"+i)),raw=f.get("grams"+i);
+      if(raw===null||raw===""||!Number.isFinite(amount)||amount<=0)return;
+      const prevAmount=amountFor(e),unit=foodUnit(e);
+      if(e.portion?.key==="custom"){
+        const factor=Number(f.get("factor"+i));
+        if(Number.isFinite(factor)&&factor>0&&factor<=5000)e.portion.factor=factor;
+      }
+      const factor=e.portion?.factor||1,grams=amount*factor;
+      if(grams>5000||grams<=0)return;
+      if(amount!==prevAmount||factor!==unit.factor)e.grams=Math.round(grams*10000)/10000;
+      if(e.portion)e.portion.amount=amountFor(e);
+    });
   }
   function queryWords(value){return norm(value).replace(/[^a-z0-9]+/g," ").trim().split(/\s+/).filter(Boolean);}
   const knownFoods = [
@@ -293,26 +505,116 @@
     [/^(?:riz|riz blanc) cru$/,["9100"]],
     [/^(?:riz|riz blanc) cuit$/,["9104"]],
     [/^emmental$/,["12115","12118","12099"]],
-    [/^oeufs? durs?$/,["22010"]]
+    [/^oeufs? durs?$/,["22010"]],
+    [/^oeufs?$/,["22000","22010","22011","22014","22505"]],
+    [/^huile$/,["17270","17440","17130","17001"]],
+    [/^huile (?:d )?olive(?: vierge extra| extra vierge)?$/,["17270"]],
+    [/^huile (?:de )?tournesol$/,["17440"]],
+    [/^pates?$/,["9810","9811"]],
+    [/^riz$/,["9100","9104"]],
+    [/^poulet$/,["36017","36018"]],
+    [/^(?:stea?ck|steak)(?:s)? haches?$/,["6250","6251","6252","6253","6254","6255"]],
+    [/^yaourt(?: nature)?$/,["19593","19594"]],
+    [/^baguette(?: tradition)?$/,["7007","7001"]]
   ];
-  function findFoods(value){
-    const words=queryWords(value),q=words.join(" ");
+  // Friendly names supplement the official Ciqual descriptions; they never replace actual nutrient data.
+  const aliases = new Map([
+    ["19724","skyr skir yaourt skyr nature fromage blanc protéiné"],
+    ["22010","oeufs durs oeuf dur œufs cuits"],
+    ["22000","oeuf œufs entier cru"],
+    ["22011","œuf poché poche"],["22014","oeuf coque"],["22505","oeuf plat oeuf au plat"],
+    ["17270","huile olive extra vierge"],["17440","huile tournesol"],["17001","huile végétale"],
+    ["36017","blanc poulet filet poitrine escalope poulet cru"],
+    ["36018","blanc poulet filet poitrine escalope poulet cuit grillé poêlé"],
+    ["28963","blanc poulet tranche charcuterie poulet"],
+    ["9810","pates pasta spaghetti macaroni penne tagliatelles coquillettes sec cru"],
+    ["9811","pates pasta spaghetti macaroni penne tagliatelles coquillettes cuit"],
+    ["9100","riz blanc sec cru"],["9104","riz blanc cuit"],
+    ["12115","emmental emmenthal"],["12118","emmental râpé fromage râpé"],
+    ["6250","steak haché boeuf 5 pourcent cru"],["6251","steak haché boeuf 5 pourcent cuit"],
+    ["6252","steak haché boeuf 10 pourcent cru"],["6253","steak haché boeuf 10 pourcent cuit"],
+    ["6254","steak haché boeuf 15 pourcent cru"],["6255","steak haché boeuf 15 pourcent cuit"],
+    ["6256","steak haché boeuf 20 pourcent cru"],["6257","steak haché boeuf 20 pourcent cuit"],
+    ["4035","pommes noisettes pdt noisettes cuites"],["4013","pommes noisettes pdt noisettes surgelées crues"],
+    ["4008","patate pomme de terre pdt crue"],["4003","patate pomme de terre pdt cuite vapeur eau"],
+    ["7007","baguette tradition trad pain"],["7001","baguette pain blanc"],["7200","pain mie toast"],
+    ["19593","yaourt nature yogourt yogurt"],["19594","yaourt nature zéro 0 pourcent"],
+    ["19644","fromage blanc zéro 0 pourcent"],["19646","fromage blanc nature"],
+    ["19041","lait demi ecreme demi écrémé"],["19023","lait entier"],["19050","lait écrémé"],
+    ["32140","flocon avoine oatmeal porridge sec"],["9313","porridge flocons avoine cuit"],
+    ["28902","jambon blanc jambon cuit tranche"],["16400","beurre doux"],
+    ["13005","banane"],["7730","chocolatine pain chocolat"],["7620","croissant beurre"],
+    ["13038","compote pomme"],["26039","thon conserve nature"],["15000","amandes nature"],
+    ["31074","chocolat noir 70"],["31008","miel"],["11054","mayo mayonnaise"]
+  ]);
+  const aliasWords=new Map([...aliases].map(([id,name])=>[id,queryWords(name)]));
+  const stopWords=new Set(["de","d","du","des","en","le","la","les","a","au","aux","et","un","une"]);
+  const synonyms=new Map([["steack","steak"],["steacks","steak"],["yogourt","yaourt"],["yogurt","yaourt"],["yoghurt","yaourt"],["huille","huile"],["oef","oeuf"],["oeufs","oeuf"],["pasta","pate"],["pates","pate"],["pdt","patate"],["porcentage","pourcent"]]);
+  function tokenForm(t){
+    t=synonyms.get(t)||t;
+    if(/^cru(?:e|es|s)?$/.test(t))return "cru";
+    if(/^cuit(?:e|es|s)?$/.test(t))return "cuit";
+    if(/^dur(?:e|es|s)?$/.test(t))return "dur";
+    return t.length>3&&/[sx]$/.test(t)?t.slice(0,-1):t;
+  }
+  function searchTokens(value){return queryWords(value).filter(t=>!stopWords.has(t)).map(tokenForm);}
+  const preparedSearch=new Map(db.map(food=>[food.id,{main:searchTokens(food.name),extra:(aliasWords.get(food.id)||[]).filter(t=>!stopWords.has(t)).map(tokenForm)}]));
+  function closeToken(a,b){
+    if(a===b)return 0;
+    if(/^\d/.test(a)||/^\d/.test(b))return Infinity;
+    if(a.length>=2&&b.startsWith(a)&&!["cru","cuit","dur"].includes(a))return a.length===2?3:1.2;
+    if(["cru","cuit","dur"].includes(a)||["cru","cuit","dur"].includes(b))return Infinity;
+    if(a.length<4||b.length<3||Math.abs(a.length-b.length)>1)return Infinity;
+    if(a.length===b.length){
+      let differences=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])differences.push(i);
+      if(differences.length===1)return 4;
+      if(differences.length===2&&differences[1]===differences[0]+1&&a[differences[0]]===b[differences[1]]&&a[differences[1]]===b[differences[0]])return 4;
+      return Infinity;
+    }
+    const longer=a.length>b.length?a:b, shorter=a.length>b.length?b:a;
+    let i=0,j=0,miss=0;while(i<longer.length&&j<shorter.length){if(longer[i]===shorter[j]){i++;j++;}else{if(++miss>1)return Infinity;i++;}}
+    return 4;
+  }
+  function rankFoods(value,foods){
+    const terms=searchTokens(value);if(!terms.length)return foods;
+    const ranked=[];
+    for(const food of foods){
+      const id=foodKey(food),index=preparedSearch.get(id)||{main:searchTokens(food.name),extra:[]};
+      let total=0,miss=false;
+      for(const token of terms){
+        let best=Infinity;
+        for(const word of index.main){const cost=closeToken(token,word);if(cost<best)best=cost;if(best===0)break;}
+        if(best!==0)for(const word of index.extra){const cost=closeToken(token,word)+.2;if(cost<best)best=cost;}
+        if(!Number.isFinite(best)){miss=true;break;}
+        total+=best;
+      }
+      if(miss)continue;
+      // Do not blur raw/cooked, percentage or number variants. A specifically stated preparation must be present.
+      if(terms.includes("cru")&&!index.main.includes("cru")&&!index.extra.includes("cru"))continue;
+      if(terms.includes("cuit")&&!index.main.includes("cuit")&&!index.extra.includes("cuit"))continue;
+      const begins=index.main[0]===terms[0]?-.5:0;
+      const simple=commonFoodIds.includes(id)?-.6:0;
+      const lengthPenalty=Math.min(100,food.name.length)*.012;
+      ranked.push([food,total+begins+simple+lengthPenalty]);
+    }
+    ranked.sort((a,b)=>a[1]-b[1]||a[0].name.localeCompare(b[0].name,"fr"));
+    if(!ranked.length)return [];
+    const cutoff=ranked[0][1]+3.25;
+    return ranked.filter(([,score])=>score<=cutoff).map(([food])=>food);
+  }
+  function findFoods(value,s){
+    const terms=queryWords(value),q=terms.join(" ");
     if(!q)return [];
     const preferred=(knownFoods.find(([re])=>re.test(q))?.[1]||[]).map(id=>foodMap.get(id)).filter(Boolean);
-    const fluff=new Set(["de","d","du","des","en","le","la","les","a","au","aux"]);
-    const terms=words.filter(t=>!fluff.has(t));
-    const forms=t=>[t,...(t.length>3&&/[sx]$/.test(t)?[t.slice(0,-1)]:[])];
-    const matches=terms.length?db.filter(f=>{
-      const w=f.words;
-      return terms.every(t=>forms(t).some(k=>w.some(i=>i===k||(k.length>=3&&i.startsWith(k)&&!["cru","cuit","dur"].includes(k))||[k+"s",k+"e",k+"es"].includes(i))));
-    }).sort((a,b)=>Number(!a.search.startsWith(terms[0]))-Number(!b.search.startsWith(terms[0]))+(a.name.length-b.name.length)/500):[];
-    return [...new Map([...preferred,...matches].map(f=>[f.id,f])).values()].slice(0,12);
+    const own=[...s.favorites,...recentFoods(s)].filter(f=>!foodMap.has(foodKey(f)));
+    const all=[...new Map([...own,...db].map(f=>[foodKey(f),f])).values()];
+    return [...new Map([...preferred,...rankFoods(value,all)].map(f=>[foodKey(f),f])).values()];
   }
   function searchInto(q,el){
-    if(!queryWords(q).length){el.innerHTML="";return;}
-    const results=findFoods(q),isSkyr=/^skyr(?: nature)?$/.test(queryWords(q).join(" "));
-    el.innerHTML=results.length?results.map(f=>`<button type="button" class="nt-btn nt-result" data-nt="pickFood" data-value="${esc(f.id)}">${isSkyr&&f.id==="19724"?"Skyr nature (repère) · ":""}${esc(f.name)} <span>${f.values[0]===null?"—":fmt(f.values[0])+" kcal"}</span></button>`).join(""):'<p class="nt-sub">Aucun résultat dans Ciqual. Essaie un terme plus court ou ajoute un aliment depuis son étiquette (par ex. une whey de marque).</p>';
-    if(isSkyr&&results.length)el.insertAdjacentHTML("beforeend",'<p class="nt-sub">Repère générique Ciqual. Pour ton pot, utilise l’étiquette si les valeurs diffèrent.</p>');
+    if(!el)return;
+    el.innerHTML=foodResults(q,read());
+    const tabs=el.closest(".nt-food-picker")?.querySelectorAll('[data-nt="foodTab"]')||[];
+    for(const tab of tabs)tab.setAttribute("aria-pressed",String(tab.dataset.value===foodTab));
   }
   function bind(rerender){
     draw=rerender;
@@ -334,31 +636,60 @@
       if(a==="manual"||a==="editTargets"){targetDraft=s.goals;go(a);return;}
       if(a==="home"){go("");return;}
       if(a==="day"){if(isDate(v)&&v<=dateKey()){day=v;go("today");}return;}
-      if(a==="newMeal"){const k=v!==""&&v!==undefined?Number(v):1;mealDraft={kind:Number.isInteger(k)&&k>=0&&k<mealNames.length?k:1,name:"",entries:[]};go("meal");return;}
+      if(a==="newMeal"){const k=v!==""&&v!==undefined?Number(v):1;mealDraft={kind:Number.isInteger(k)&&k>=0&&k<mealNames.length?k:1,name:"",entries:[]};resetFoodPicker(s);go("meal");return;}
       if(a==="editMeal"||a==="copyMeal"){
         const m=s.meals.find(x=>x.id===v);if(!m)return;
-        mealDraft=JSON.parse(JSON.stringify(m));if(a==="copyMeal")delete mealDraft.id;go("meal");return;
+        mealDraft=JSON.parse(JSON.stringify(m));if(a==="copyMeal")delete mealDraft.id;resetFoodPicker(s);go("meal");return;
+      }
+      if(a==="foodTab"||a==="moreFood"){
+        if(a==="foodTab"&&["all","favorites","recent"].includes(v)){foodTab=v;foodLimit=24;}
+        else if(a==="moreFood")foodLimit+=24;
+        searchInto(foodQuery,root.querySelector("#nt-results"));return;
+      }
+      if(a==="toggleFavorite"){
+        capture(root.querySelector("#nt-meal"));
+        const existing=s.favorites.find(x=>foodKey(x)===v);
+        const e=b.dataset.index!==undefined?mealDraft.entries[Number(b.dataset.index)]:findReusableFood(v,s);
+        if(!existing&&!e)return;
+        const favorites=existing?s.favorites.filter(x=>foodKey(x)!==v):[Number.isFinite(e.grams)?copyFood(e):defaultEntry(e),...s.favorites];
+        if(write(s,{...s,favorites})){error="";draw();}
+        return;
       }
       if(a==="portionStep"){
-        const field=root.querySelector("#nt-meal")?.elements.namedItem("grams"+b.dataset.index);
-        if(!field)return;
-        const old=Number(field.value)||0, step=Number(v);
-        if(![-10,10].includes(step) || (old<=0&&step<0))return;
-        field.value=String(Math.max(1,Math.min(5000,Math.round((old+step)*10)/10)));
-        field.dispatchEvent(new Event("input",{bubbles:true}));return;
+        capture(root.querySelector("#nt-meal"));
+        const i=Number(b.dataset.index),entry=mealDraft.entries[i];
+        const field=root.querySelector("#nt-meal")?.elements.namedItem("grams"+i);
+        if(!field||!entry||![-1,1].includes(Number(v)))return;
+        const unit=foodUnit(entry),old=Number(field.value)||0,delta=Number(v)*unit.step;
+        if(old<=0&&delta<0)return;
+        const floor=Math.min(old>0?old:1,unit.key==="g"?1:Math.min(.5,unit.step));
+        const next=Math.max(floor,Math.min(5000/unit.factor,roundAmount(old+delta)));
+        field.value=String(next);field.dispatchEvent(new Event("input",{bubbles:true}));return;
       }
       if(a==="pickFood"||a==="removeFood"||a==="customFood"){
-        capture(document.querySelector("#nt-meal"));
-        if(a==="pickFood"){const f=foodMap.get(v);if(f)mealDraft.entries.push({id:f.id,name:f.name,values:f.values,grams:100});}
+        capture(root.querySelector("#nt-meal"));
+        if(a==="pickFood"){
+          const f=findReusableFood(v,s);
+          if(f){
+            const entry=Number.isFinite(f.grams)?copyFood(f):defaultEntry(f);
+            mealDraft.entries.push(entry);
+          }
+          foodQuery="";foodLimit=24;
+        }
         if(a==="removeFood")mealDraft.entries.splice(Number(v),1);
-        go(a==="customFood"?"custom":"meal");return;
+        go(a==="customFood"?"custom":"meal");
+        if(a==="pickFood")requestAnimationFrame(()=>document.querySelector(".nt-food-entry:last-of-type")?.scrollIntoView({block:"nearest",behavior:"instant"}));
+        return;
       }
       if(a==="backMeal"){go("meal");return;}
       if(a==="deleteMeal"){
         if(window.confirm("Supprimer ce repas ?")&&write(s,{...s,meals:s.meals.filter(m=>m.id!==mealDraft.id)}))go("today");return;
       }
-      if(a==="measureChart"){chartMetric=v;go("weigh");return;}
-      if(a==="reuse"||a==="weigh"||a==="review"){go(a);return;}
+      if(a==="measureChart"){if(measures.some(([key])=>key===v)){chartMetric=v;go("review");requestAnimationFrame(()=>document.querySelector(".nt-progress-hero")?.scrollIntoView({block:"start"}));}return;}
+      if(a==="measureRange"){if(ranges.some(([key])=>key===v)){chartRange=v;go("review");}return;}
+      if(a==="editMeasure"){if(isDate(v)&&v<=dateKey()){measureDate=v;go("weigh");}return;}
+      if(a==="weigh"){measureDate=dateKey();go("weigh");return;}
+      if(a==="reuse"||a==="review"){go(a);return;}
       if(a==="applyReview"){
         const x=review(s);if(!x.delta)return;
         const t=[...s.goals];t[0]+=x.delta;t[2]+=x.delta/4;
@@ -368,11 +699,29 @@
     root.oninput=e=>{
       if(e.target.form?.id==="nt-weigh" && e.target.name==="day"){
         const row=measurements(read()).find(x=>x.day===e.target.value);
+        measureDate=e.target.value;
         for(const [key] of measures) e.target.form.elements.namedItem(key).value=row?.[key]??"";
       }
-      if(e.target.id==="nt-food-search")searchInto(e.target.value,root.querySelector("#nt-results"));
-      if(e.target.name?.startsWith("grams")){capture(e.target.form);root.querySelector("#nt-total").textContent=mealTotal();}
+      if(e.target.id==="nt-food-search"){
+        foodQuery=e.target.value;foodTab="all";foodLimit=24;searchInto(foodQuery,root.querySelector("#nt-results"));
+      }
+      if(/^(?:grams|factor)\d+$/.test(e.target.name||"")){
+        capture(e.target.form);root.querySelector("#nt-total").textContent=mealTotal();
+        mealDraft.entries.forEach((entry,i)=>{
+          const unit=foodUnit(entry),hint=root.querySelector('.nt-portion-hint[data-index="'+i+'"]'),energy=root.querySelector('.nt-entry-energy[data-index="'+i+'"]');
+          if(hint)hint.textContent=unit.key==="g"?"Pesé en grammes":"1 "+unit.short+" ≈ "+fmt(unit.factor)+" g · Total : "+fmt(entry.grams)+" g";
+          if(energy)energy.textContent=entry.values[0]===null?"—":fmt(entry.values[0]*entry.grams/100)+" kcal";
+          const field=e.target.form.elements.namedItem("grams"+i);if(field)field.max=5000/unit.factor;
+        });
+      }
       if(e.target.form?.id==="nt-profile") profileDraft={...Object.fromEntries(new FormData(e.target.form))};
+    };
+    root.onchange=e=>{
+      if(e.target.matches('select[data-portion-index]')){
+        capture(root.querySelector("#nt-meal"));
+        const entry=mealDraft.entries[Number(e.target.dataset.portionIndex)];if(!entry)return;
+        setFoodUnit(entry,e.target.value);draw();
+      }
     };
     root.onsubmit=e=>{
       e.preventDefault();const f=new FormData(e.target),s=read();
@@ -413,7 +762,7 @@
         if(!Object.keys(values).length){notice("Renseigne au moins une mesure.");return;}
         const body=window.EliteBodyMeasurements;
         if(!body?.save(date,values)){notice("Impossible d’enregistrer cette mesure. Vérifie la sauvegarde de l’appli.");return;}
-        go("today");
+        chartMetric=Object.keys(values).includes("weight")?"weight":Object.keys(values)[0];chartRange="all";go("review");
       }
     };
   }
@@ -423,13 +772,17 @@
   const isNonNegative = value => Number.isFinite(value) && value >= 0;
   const isVector = (value, check) => Array.isArray(value) && value.length === 4 && value.every(check);
   const validFood = e => isObject(e) && typeof e.name === "string" && Number.isFinite(e.grams) && e.grams > 0 &&
-    isVector(e.values, v => v === null || isNonNegative(v));
+    isVector(e.values, v => v === null || isNonNegative(v)) &&
+    (e.portion===undefined || (isObject(e.portion) && typeof e.portion.key==="string" && typeof e.portion.label==="string" &&
+      typeof e.portion.short==="string" && Number.isFinite(e.portion.factor) && e.portion.factor>0 &&
+      Number.isFinite(e.portion.amount) && e.portion.amount>0));
   const validMeal = m => isObject(m) && typeof m.id === "string" && m.id.length > 0 && isDate(m.day) &&
     Number.isInteger(m.kind) && m.kind >= 0 && m.kind < mealNames.length && typeof m.name === "string" &&
     Array.isArray(m.entries) && m.entries.length > 0 && m.entries.every(validFood);
   function validateBackup(o){
     if(!isObject(o) || !Array.isArray(o.meals) || !o.meals.every(validMeal) ||
       new Set(o.meals.map(m=>m.id)).size !== o.meals.length ||
+      (o.favorites!==undefined && (!Array.isArray(o.favorites)||!o.favorites.every(validFood)||new Set(o.favorites.map(foodKey)).size!==o.favorites.length)) ||
       !Array.isArray(o.weigh) || !o.weigh.every(w=>isObject(w) && isDate(w.day) && Number.isFinite(w.weight) && w.weight > 0) ||
       !(o.goals === null || (isVector(o.goals,isNonNegative) && o.goals[0] > 0)) ||
       !(o.profile === null || (isObject(o.profile) && Number.isFinite(o.profile.weight) && Number.isFinite(o.profile.height) &&
@@ -452,7 +805,7 @@
     else localStorage.setItem(KEY,raw);
   }
   function resetView(){
-    view="";chartMetric="";goalDraft="";profileDraft={};targetDraft=null;mealDraft=null;day="";error="";
+    view="";chartMetric="";chartRange="all";measureDate="";goalDraft="";profileDraft={};targetDraft=null;mealDraft=null;day="";error="";foodQuery="";foodTab="all";foodLimit=24;
   }
   window.EliteNutrition={render,bind,page,backupRaw,backupSnapshot,validateBackup,restoreRaw,resetView};
 })();
