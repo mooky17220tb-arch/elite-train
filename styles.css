@@ -7358,3 +7358,11 @@ dialog.backup-preview::backdrop { background: rgba(0,0,0,.72); }
   .settings-shell:has(.plan-current-program) .settings-hub { gap: 9px; }
   .settings-panel-card.plan-panel-card { min-height: 94px; padding: 11px 12px; }
 }
+
+/* Original Focus art: keep both poses at the same scale, no redrawn anatomy. */
+.weekly-muscle-map{grid-template-columns:minmax(0,534fr) minmax(0,205fr);align-items:end;gap:8px;padding-inline:0;max-width:380px}
+.weekly-muscle-map>div{align-content:end}
+.weekly-muscle-silhouette--original{width:100%;height:auto;max-width:none;filter:none;overflow:hidden}
+.weekly-focus-original{mix-blend-mode:screen}
+.weekly-muscle-map{background:#101b16;border:1px solid #274236;border-radius:16px;padding:8px 7px 9px;gap:6px;isolation:isolate}
+.weekly-focus-original{mix-blend-mode:lighten}

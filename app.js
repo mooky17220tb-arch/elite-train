@@ -13844,29 +13844,46 @@ function buildWeeklyMuscleReport(program = state.program, history = state.histor
 }
 
 function renderWeeklyMuscleSilhouette(groups, back = false) {
-  const fill = key => {
+  // Use the actual Focus illustrations in their original pose and proportions.
+  // Only the muscle-area tint changes; outlines, head, arms and shoes are the original artwork.
+  const tone = key => {
     const row = groups[key];
     return row.actual ? (row.planned && row.actual >= row.planned ? "#65d3a0" : "#358b66")
       : row.secondary ? "#566f60" : "#303b36";
   };
-  const path = (key, d) => '<path d="' + d + '" fill="' + fill(key) + '" stroke="#0f1b16" stroke-width="1.5" stroke-linejoin="round"/>';
-  // Anatomical muscle areas are mirrored: each body region shares the same group result.
-  const pair = (key, d) => path(key, d) + '<g transform="translate(144 0) scale(-1 1)">' + path(key, d) + '</g>';
-  const silhouette = '<path fill="#202c26" stroke="#43574b" stroke-width="1.5" d="M56 42 Q49 47 35 50 Q22 55 18 72 L10 105 3 143 Q1 150 7 153 L15 153 28 116 38 86 43 118 Q43 132 37 151 L38 175 43 216 41 254 52 262 65 254 65 217 72 176 79 217 79 254 92 262 103 254 101 216 106 175 107 151 Q101 132 101 118 L106 86 116 116 129 153 137 153 Q143 150 141 143 L134 105 126 72 Q122 55 109 50 Q95 47 88 42 L88 36 Q96 30 95 17 Q94 3 72 3 Q50 3 49 17 Q48 30 56 36 Z"/>';
-  const upper = back
-    ? pair("back", "M57 47 L70 54 70 122 58 122 Q45 105 43 76 L44 58 Z")
-      + pair("shoulders", "M39 52 Q25 55 20 69 L24 79 42 73 47 58 Z")
-      + pair("triceps", "M21 79 L40 77 30 111 14 107 Z")
-      + pair("glutes", "M43 125 Q57 120 70 129 L70 154 Q54 168 41 151 Z")
-      + pair("hamstrings", "M42 157 Q56 166 69 155 L64 204 48 207 43 184 Z")
-    : pair("chest", "M47 54 Q58 49 70 56 L70 79 Q58 83 44 76 L43 62 Z")
-      + pair("shoulders", "M39 52 Q25 55 20 69 L24 79 42 73 47 58 Z")
-      + pair("biceps", "M21 79 L40 77 30 111 14 107 Z")
-      + pair("core", "M47 83 L70 85 70 126 58 132 46 120 Z")
-      + pair("quads", "M42 147 Q57 135 69 147 L64 204 48 207 43 184 Z");
-  const lower = pair("calves", "M48 211 L63 209 61 240 52 251 46 243 Z");
-  return '<svg class="weekly-muscle-silhouette" viewBox="0 0 144 267" aria-hidden="true">'
-    + silhouette + upper + lower + '</svg>';
+  const id = "weekly-focus-" + (back ? "rear" : "front");
+  const muscle = (key,d,originalHighlight=false) => '<path data-muscle="' + key + '" d="' + d
+    + '" fill="' + tone(key) + '" fill-opacity="' + (originalHighlight ? .93 : .49)
+    + '" stroke="#a9baa9" stroke-opacity=".14" stroke-width="1" stroke-linejoin="round"/>';
+  const sym = (key,d,originalHighlight=false) => muscle(key,d,originalHighlight)
+    + '<g transform="translate(630 0) scale(-1 1)">' + muscle(key,d,originalHighlight) + '</g>';
+  const defs = '<defs><filter id="' + id + '-mono"><feColorMatrix type="saturate" values="0"/></filter></defs>';
+  const base = '<image class="weekly-focus-original" href="./assets/exercise-' + (back ? 'legs' : 'push')
+    + '.png" x="' + (back ? -627 : 0) + '" y="-627" width="1254" height="1254" filter="url(#' + id + '-mono)"/>';
+  if (back) {
+    const areas =
+      muscle("shoulders","M252 116Q265 105 273 120Q275 140 269 155Q258 156 250 140Z") +
+      muscle("shoulders","M316 116Q333 101 349 110Q369 121 366 142Q364 154 357 160Q342 155 333 143Q323 156 312 149Q304 137 316 116Z") +
+      muscle("back","M276 106L294 90Q296 111 288 131L282 168L278 185Q270 169 263 158L274 143Z") +
+      muscle("back","M304 98Q314 105 330 107Q311 117 307 135Q308 152 329 156L341 170L345 211Q321 207 301 209Q297 183 294 158Q289 127 304 98Z") +
+      muscle("triceps","M246 145Q253 148 263 159L255 179Q250 192 237 190L239 168Z") +
+      muscle("triceps","M336 151Q349 157 361 147L368 170Q373 191 369 206Q352 198 343 179Z") +
+      muscle("glutes","M281 213Q296 209 305 219Q293 239 294 258Q286 274 268 265L265 250Q266 229 281 213Z") +
+      muscle("glutes","M305 217Q327 207 346 216Q356 229 355 247Q345 272 319 272Q298 272 296 256Q292 236 305 217Z") +
+      muscle("hamstrings","M267 272Q283 276 303 269L303 306Q298 329 281 350L265 357Q261 326 267 272Z") +
+      muscle("hamstrings","M308 276Q333 277 355 261L356 301Q349 336 332 358L316 355Q306 320 308 276Z") +
+      muscle("calves","M270 356Q286 353 284 389Q282 408 267 433L263 451L257 427Q245 405 250 384Q256 365 270 356Z",true) +
+      muscle("calves","M329 358Q346 352 343 389Q342 412 327 436L323 451L315 432Q305 413 307 388Q314 368 329 358Z",true);
+    return '<svg class="weekly-muscle-silhouette weekly-muscle-silhouette--original" viewBox="202 7 205 578" aria-hidden="true">' + defs + base + areas + '</svg>';
+  }
+  const areas =
+    sym("shoulders","M228 108Q248 89 275 106L282 112Q269 113 257 124Q243 114 228 115Z",true) +
+    sym("chest","M257 124Q272 114 290 112Q305 112 315 119L315 148Q306 158 286 155Q267 152 257 124Z") +
+    sym("biceps","M158 117Q182 109 197 117Q214 108 231 114Q243 118 250 128Q231 137 210 136Q190 132 170 139L151 136Z") +
+    sym("core","M277 160Q293 157 315 162L315 234Q288 237 278 230L273 205 269 183Z") +
+    sym("quads","M272 241Q286 247 308 285L300 316Q290 346 278 360Q265 366 259 346Q249 322 252 301Q256 269 272 241Z") +
+    sym("calves","M258 371Q266 375 276 365L281 387Q284 409 273 434Q263 456 260 482L243 487Q240 462 241 434Q234 403 246 384Z");
+  return '<svg class="weekly-muscle-silhouette weekly-muscle-silhouette--original" viewBox="48 7 534 578" aria-hidden="true">' + defs + base + areas + '</svg>';
 }
 
 function renderWeeklyMuscleReport() {
