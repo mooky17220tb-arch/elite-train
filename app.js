@@ -4721,7 +4721,7 @@ function renderHistoryEditorOverlay() {
         <div class="sheet-card__head">
           <div>
             <div class="label">Historique</div>
-            <h3 class="section-title">Modifier la serie</h3>
+            <h3 class="section-title">Modifier la série</h3>
           </div>
           <button class="icon-button" data-action="close-history-editor" aria-label="Fermer l'edition">
             X
@@ -7265,20 +7265,20 @@ function getOnboardingSlides() {
     {
       label: "Bienvenue",
       title: "Prêt pour ta première séance ?",
-      text: "Ton carnet d'entrainement, ton timer et ta progression reunis dans une interface simple et propre.",
+      text: "Ton carnet d’entraînement, ton chrono et ta progression réunis dans une interface claire.",
       points: [],
     },
     {
-      label: "Comment ca marche",
-      title: "Valide chaque serie en quelques secondes",
-      text: "Tu renseignes tes reps, puis l'app enregistre ta serie et te laisse avancer tres vite dans la seance.",
+      label: "Comment ça marche",
+      title: "Valide chaque série en quelques secondes",
+      text: "Renseigne tes répétitions et valide chaque série. Ton carnet enregistre tes performances.",
       points: ["Charge cible", "Saisie rapide", "Historique visuel"],
     },
     {
       label: "Installation",
-      title: "Ajoute-la a ton ecran d'accueil",
-      text: "Ouvre le site dans Safari, touche Partager puis Ajouter a l'ecran d'accueil pour un vrai rendu d'app.",
-      points: ["Mode plein ecran", "Acces rapide", "Cache hors ligne"],
+      title: "Ajoute-la à ton écran d’accueil",
+      text: "Dans Safari, touche Partager, puis « Sur l’écran d’accueil » pour retrouver l’app en plein écran.",
+      points: ["Plein écran", "Accès rapide", "Hors ligne"],
     },
   ];
 }
@@ -7300,8 +7300,7 @@ function renderOnboardingOverlay() {
   return `
     <div class="onboarding-overlay">
       <article class="onboarding-card" data-accent-day="${state.day}">
-        <div class="onboarding-card__media"></div>
-        <div class="onboarding-card__shade"></div>
+        <div class="onboarding-card__shade" aria-hidden="true"></div>
         <div class="onboarding-card__content">
           <div class="onboarding-card__top">
             <span class="onboarding-card__label">${slide.label}</span>
@@ -7310,8 +7309,12 @@ function renderOnboardingOverlay() {
             </button>
           </div>
 
+          <div class="onboarding-card__visual" aria-hidden="true">
+            <span class="onboarding-card__visual-icon">${renderNavIcon(["workout", "history", "dashboard"][state.onboardingStep] || "workout")}</span>
+            <span class="onboarding-card__visual-copy"><strong>ELITE<span>TRAIN</span></strong><small>Étape ${state.onboardingStep + 1} sur ${slides.length}</small></span>
+          </div>
           <div class="onboarding-card__body">
-            <div class="onboarding-card__counter">
+            <div class="onboarding-card__counter" aria-hidden="true">
               ${slides
                 .map(
                   (_, index) => `
@@ -9506,7 +9509,7 @@ function renderProgramEditor() {
 
                                 <div class="program-series-group__actions">
                                   <div class="field-wrap program-block__series">
-                                    <label class="label" for="program-group-series-${day}-${group.startIndex}">Series</label>
+                                    <label class="label" for="program-group-series-${day}-${group.startIndex}">Séries</label>
                                     <input
                                       id="program-group-series-${day}-${group.startIndex}"
                                       class="input input--editor input--series-count"
@@ -9962,7 +9965,7 @@ function renderCardioSettingsSection() {
               <div class="dashboard-section-head">
                 <div>
                   <div class="label">Recent</div>
-                  <h3 class="section-title dashboard-section-head__title">Dernieres seances cardio</h3>
+                  <h3 class="section-title dashboard-section-head__title">Dernières séances cardio</h3>
                 </div>
                 <div class="label">${recent.length} recente${recent.length > 1 ? "s" : ""}</div>
               </div>
@@ -10144,7 +10147,7 @@ function renderBodyMetricsSection() {
         <div class="dashboard-section-head">
           <div>
             <div class="label">Courbe mensurations</div>
-            <h3 class="section-title dashboard-section-head__title">Evolution visuelle</h3>
+            <h3 class="section-title dashboard-section-head__title">Évolution visuelle</h3>
           </div>
           <div class="chart-shell__metric">${bodyChart.ready ? `${bodyChart.entryCount} mesure${bodyChart.entryCount > 1 ? "s" : ""}` : "En attente"}</div>
         </div>
@@ -10436,7 +10439,7 @@ function renderBodyMetricsSection() {
               <div class="dashboard-section-head">
                 <div>
                   <div class="label">Recent</div>
-                  <h3 class="section-title dashboard-section-head__title">Dernieres mesures</h3>
+                  <h3 class="section-title dashboard-section-head__title">Dernières mesures</h3>
                 </div>
                 <div class="label">${recent.length} recent${recent.length > 1 ? "es" : "e"}</div>
               </div>
@@ -10506,7 +10509,7 @@ function renderSettingsDataSection() {
         <div class="dashboard-section-head">
           <div>
             <div class="label">Zone sensible</div>
-            <h3 class="section-title dashboard-section-head__title">Reinitialisation</h3>
+            <h3 class="section-title dashboard-section-head__title">Réinitialisation</h3>
           </div>
           <div class="label">Danger</div>
         </div>
@@ -10532,8 +10535,8 @@ function getSettingsSections() {
       id: "app",
       label: "Installation iPhone",
       title: "Installation",
-      summary: "Icone, ecran d'accueil et mode app",
-      meta: "Acces rapide depuis Safari avec stockage local",
+      summary: "Icône, écran d’accueil et mode app",
+      meta: "Accès rapide depuis Safari avec stockage local",
       stats: ["PWA", "Safari"],
       mark: "APP",
       accentDay: state.day,
@@ -10572,9 +10575,9 @@ function getPlanSections() {
   return [
     {
       id: "week",
-      label: "Planning semaine",
+      label: "Planning de la semaine",
       title: `${weeklyPlan.workoutDone}/${weeklyPlan.sessionTarget} muscu · ${weeklyPlan.cardioMinutes}/${weeklyPlan.cardioTarget} min`,
-      summary: "Vue semaine, cardio et prochaine action",
+      summary: "Séances, cardio et objectifs de la semaine",
       meta: weeklyPlan.todayFocus,
       stats: [`${weeklyPlan.remainingSessions} reste`, `${weeklyPlan.remainingCardio} min`],
       mark: "WEEK",
@@ -10585,7 +10588,7 @@ function getPlanSections() {
       id: "cycle",
       label: "Bloc en cours",
       title: `${cycle.goalLabel} · S${cycle.week}/${cycle.length}`,
-      summary: "Objectif, semaine active et deload",
+      summary: "Objectif, progression et récupération",
       meta: `${cycle.current.phase} - ${cycle.current.focus}`,
       stats: [cycle.current.phase, cycle.current.target],
       mark: "CYCLE",
@@ -10598,7 +10601,7 @@ function getPlanSections() {
       title: getActiveProgramDisplay(),
       summary: "Choisir un nouveau programme selon ton rythme",
       meta: `${getProgramDays().length} bloc(s) actifs`,
-      stats: [`${state.programPlannerDays} jours`, state.programTemplateId ? "Template" : "Perso"],
+      stats: [`${state.programPlannerDays} jours`, state.programTemplateId ? "Modèle" : "Perso"],
       mark: "SPLIT",
       accentDay: getProgramDays()[0] || state.day,
       content: renderProgramPlanner(),
@@ -10608,8 +10611,8 @@ function getPlanSections() {
       label: "Modifier une séance",
       title: state.programEditorDay,
       summary: "Ajouter, remplacer ou réorganiser les exercices",
-      meta: `${blocks.length} exercice(s) groupes`,
-      stats: ["Series", "Repos"],
+      meta: `${blocks.length} exercice(s) groupé(s)`,
+      stats: ["Séries", "Repos"],
       mark: "EDIT",
       accentDay: state.programEditorDay,
       content: renderProgramEditor(),
@@ -10637,6 +10640,15 @@ function formatProgramRhythm(count) {
   return `${count} séance${count === 1 ? "" : "s"} par semaine`;
 }
 
+function renderPlanSectionIcon(sectionId) {
+  const paths = {
+    week: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h3m4 0h3m-10 3h3"/>',
+    cycle: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2M4 5l2 2m12 0 2-2"/>',
+    editor: '<path d="M4 17.5V20h2.5L19 7.5 16.5 5 4 17.5Zm10.5-10.5 2.5 2.5M4 7h6"/>',
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[sectionId] || paths.week}</svg>`;
+}
+
 function renderPlanHub() {
   const sections = getPlanSections().filter((section) => section.id !== "planner");
   const days = getProgramDays();
@@ -10660,13 +10672,14 @@ function renderPlanHub() {
         ${sections
           .map(
             (section) => `
-              <button class="settings-panel-card" data-card-scope="plan" data-action="open-plan-section" data-plan-section="${section.id}" data-accent-day="${section.accentDay}" data-theme-day="${section.accentDay}" data-settings-mark="${section.mark}">
-                <div>
-                  <div class="settings-panel-card__eyebrow">Plan</div>
+              <button type="button" class="settings-panel-card plan-panel-card" data-card-scope="plan" data-action="open-plan-section" data-plan-section="${section.id}">
+                <span class="plan-panel-card__icon">${renderPlanSectionIcon(section.id)}</span>
+                <div class="plan-panel-card__content">
+                  <div class="settings-panel-card__eyebrow">${({week: "Organisation", cycle: "Progression", editor: "Programme"})[section.id]}</div>
                   <div class="settings-panel-card__title">${section.label}</div>
                   <div class="settings-panel-card__desc">${section.summary}</div>
                 </div>
-                <div class="settings-panel-card__arrow">></div>
+                <span class="settings-panel-card__arrow" aria-hidden="true">›</span>
               </button>
             `
           )
@@ -10766,12 +10779,12 @@ function renderSettingsHub() {
         <div class="dashboard-section-head">
           <div>
             <div class="label">Options</div>
-            <h2 class="section-title dashboard-section-head__title">Reglages</h2>
+            <h2 class="section-title dashboard-section-head__title">Réglages</h2>
           </div>
           <div class="label">${sections.length} blocs</div>
         </div>
         <div class="muted">
-          Chaque bloc s'ouvre seul pour garder un menu plus clair et plus rapide a parcourir.
+          Chaque bloc s’ouvre seul pour garder un menu plus clair et plus rapide à parcourir.
         </div>
       </article>
 
@@ -10811,7 +10824,7 @@ function renderSettingsDetail() {
           <span class="pill pill--outline">${section.label}</span>
         </div>
         <div class="stack-sm">
-          <div class="label">Detail du bloc</div>
+          <div class="label">Détail du bloc</div>
           <h2 class="section-title dashboard-section-head__title">${section.label}</h2>
           <div class="muted">${section.title} - ${section.meta}</div>
         </div>
@@ -10837,7 +10850,7 @@ function renderLegacySettings() {
         <div class="dashboard-section-head">
           <div>
             <div class="label">Options</div>
-            <h2 class="section-title dashboard-section-head__title">Reglages</h2>
+            <h2 class="section-title dashboard-section-head__title">Réglages</h2>
           </div>
           <div class="label">PWA</div>
         </div>
@@ -10864,7 +10877,7 @@ function renderLegacySettings() {
         <div class="dashboard-section-head">
           <div>
           <div class="label">Donnees</div>
-          <h3 class="section-title dashboard-section-head__title">Sauvegarde et reinitialisation</h3>
+          <h3 class="section-title dashboard-section-head__title">Sauvegarde et réinitialisation</h3>
           </div>
           <div class="label">JSON</div>
         </div>
@@ -11941,7 +11954,7 @@ function renderWeeklyPlanner() {
           <div class="label">Planning</div>
           <h3 class="section-title dashboard-section-head__title">Semaine en cours</h3>
         </div>
-        <div class="label">${weeklyPlan.workoutDone}/${weeklyPlan.sessionTarget} seance(s)</div>
+        <div class="label">${weeklyPlan.workoutDone}/${weeklyPlan.sessionTarget} séance(s)</div>
       </div>
 
       <div class="planner-summary">
@@ -12006,7 +12019,7 @@ function renderWeeklyPlanner() {
       </div>
 
       <div class="planner-note">
-        <span class="planner-note__pill">${hasWorkoutInProgress() ? "A finir" : theme.badge}</span>
+        <span class="planner-note__pill">${hasWorkoutInProgress() ? "À finir" : theme.badge}</span>
         <span>${weeklyPlan.todayFocus}</span>
       </div>
     </article>
@@ -12346,7 +12359,7 @@ function renderWorkoutReviewPanel() {
       <div class="dashboard-section-head">
         <div>
           <div class="label">Ressenti</div>
-          <h3 class="section-title dashboard-section-head__title">Note ta seance</h3>
+          <h3 class="section-title dashboard-section-head__title">Note ta séance</h3>
         </div>
         <div class="label">Coach</div>
       </div>
@@ -12582,10 +12595,10 @@ function renderWorkoutCompletionScreen() {
           </div>
           <div class="trophy" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="m8 16 6 6 11-13"/><circle cx="16" cy="16" r="13"/></svg></div>
           <div class="stack-sm">
-            <h2 class="section-title">Seance terminee</h2>
+            <h2 class="section-title">Séance terminée</h2>
           </div>
           <button class="button button--primary" data-action="finalize-workout">
-            Terminer la seance
+            Terminer la séance
           </button>
         </section>
       </section>
@@ -12612,7 +12625,7 @@ function renderWorkoutCompletionScreen() {
           <div class="trophy" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="m8 16 6 6 11-13"/><circle cx="16" cy="16" r="13"/></svg></div>
           <div class="stack-sm">
             <div class="session-finish__topline">
-              <div class="label">Fin de seance</div>
+              <div class="label">Fin de séance</div>
               <span class="session-finish__day">${state.day}</span>
             </div>
             <h2 class="section-title session-finish__title">Séance terminée.</h2>
@@ -12773,24 +12786,24 @@ function getScreenMeta(screen = state.screen) {
       navLabel: "Accueil",
     },
     workout: {
-      title: "Seance",
-      kicker: "Training",
-      navLabel: "Seance",
+      title: "Séance",
+      kicker: "Entraînement",
+      navLabel: "Séance",
     },
     history: {
       title: "Suivi",
-      kicker: "Progress",
+      kicker: "Progression",
       navLabel: "Suivi",
     },
     plan: {
       title: "Plan",
-      kicker: "Program",
+      kicker: "Programme",
       navLabel: "Plan",
     },
     settings: {
-      title: "Reglages",
-      kicker: "Control",
-      navLabel: "Config",
+      title: "Réglages",
+      kicker: "Options",
+      navLabel: "Réglages",
     },
   }[screen] || {
     title: "Chrono",
@@ -12951,7 +12964,7 @@ function renderDashboardProgressOverview(day = state.day) {
           <div>
             <div class="label">Vue globale</div>
             <h3 class="section-title dashboard-section-head__title">Progression du ${day}</h3>
-            <div class="dashboard-hero__cue">Cette vue suivra les exos de la seance mise en avant des que tu auras un peu d'historique.</div>
+            <div class="dashboard-hero__cue">Cette vue suivra les exercices de la séance dès que tu auras un peu d’historique.</div>
           </div>
         </div>
 
@@ -12975,7 +12988,7 @@ function renderDashboardProgressOverview(day = state.day) {
         <div>
           <div class="label">Vue globale</div>
           <h3 class="section-title dashboard-section-head__title">Progression du ${day}</h3>
-          <div class="dashboard-hero__cue">Lis d'un coup d'oeil les exos qui correspondent a cette seance.</div>
+          <div class="dashboard-hero__cue">Retrouve en un coup d’œil les exercices de cette séance.</div>
         </div>
         <div class="chart-shell__metric">${cards.length} exo${cards.length > 1 ? "s" : ""}</div>
       </div>
@@ -13105,7 +13118,7 @@ function renderCardioOverviewSection() {
       <div class="dashboard-section-head">
         <div>
           <div class="label">Cardio / tapis</div>
-          <h3 class="section-title dashboard-section-head__title">Dernieres seances cardio</h3>
+          <h3 class="section-title dashboard-section-head__title">Dernières séances cardio</h3>
         </div>
         <div class="label">${state.cardioSessions.length ? `${weeklyMinutes} min / 7j` : "Ouvrir"}</div>
       </div>
@@ -13222,7 +13235,7 @@ function renderSessionReviewsOverviewSection() {
       <div class="dashboard-section-head">
         <div>
           <div class="label">Ressenti</div>
-          <h3 class="section-title dashboard-section-head__title">Bilan recent</h3>
+          <h3 class="section-title dashboard-section-head__title">Bilan récent</h3>
         </div>
         <div class="label">${recent.length ? `${recent.length} recent${recent.length > 1 ? "s" : ""}` : "Ouvrir"}</div>
       </div>
@@ -13397,7 +13410,7 @@ function renderHistoryOverview() {
         <div class="dashboard-section-head">
           <div>
             <div class="label">Acces direct</div>
-            <h3 class="section-title dashboard-section-head__title">Trouver le bon bloc instantanement</h3>
+            <h3 class="section-title dashboard-section-head__title">Trouver le bon bloc instantanément</h3>
           </div>
           <div class="label">${sectionOptions.find((option) => option.key === activeSectionFilter)?.label || "Tout"}</div>
         </div>
@@ -13433,7 +13446,7 @@ function renderHistoryOverview() {
               <div class="dashboard-section-head">
                 <div>
                   <div class="label">Filtre rapide</div>
-                  <h3 class="section-title dashboard-section-head__title">Trouver une seance vite</h3>
+                  <h3 class="section-title dashboard-section-head__title">Trouver une séance</h3>
                 </div>
                 <div class="label">${activeFilter === "all" ? "Tout afficher" : activeFilter}</div>
               </div>
@@ -13466,7 +13479,7 @@ function renderHistoryOverview() {
               <div class="dashboard-section-head">
                 <div>
                   <div class="label">Suivi</div>
-                  <h3 class="section-title dashboard-section-head__title">Meilleurs PR par seance</h3>
+                  <h3 class="section-title dashboard-section-head__title">Records par séance</h3>
                 </div>
                 <div class="label">${cards.length} seance${cards.length > 1 ? "s" : ""}</div>
               </div>
@@ -13637,7 +13650,7 @@ function renderHistoryDetail() {
         <div class="dashboard-section-head">
           <div>
             <div class="label">Progression</div>
-            <h3 class="section-title dashboard-section-head__title">Courbe d'un slot de ${latest.day}</h3>
+            <h3 class="section-title dashboard-section-head__title">Courbe de progression · ${latest.day}</h3>
           </div>
           <div class="chart-shell__metric">${chart.entries.length} pts - ${chart.metric === "load" ? "charge" : "reps"}</div>
         </div>

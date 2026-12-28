@@ -7,14 +7,20 @@
     hold: ["Maintenir mon poids","Garder un poids stable.","→"]
   };
   const labels = ["Calories","Protéines","Glucides","Lipides"];
-  const colors = ["#c0fa62","#5ceb8f","#62d3f0","#ffce61"];
+  const colors = ["#8de6b2","#7ae5a6","#71c6f4","#edc16e"];
   const mealNames = ["Petit-déjeuner","Déjeuner","Dîner","Collation"];
   const monoIcon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const goalIcons = { loss: monoIcon("M5 5l14 14m-7 0h7v-7"), gain: monoIcon("M5 19 19 5m-7 0h7v7"), hold: monoIcon("M4 12h16m-6-6 6 6-6 6") };
+  const targetIcon = monoIcon("M12 3v2m0 14v2M3 12h2m14 0h2M12 6a6 6 0 1 1 0 12 6 6 0 1 1 0-12m0 4a2 2 0 1 1 0 4 2 2 0 1 1 0-4");
+  const calorieIcon = monoIcon("M12 3c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-6 4-8l1 5 1-9Z");
+  const macroIcons = [
+    null, monoIcon("M4 13v-2m3 5v-8m3 4h4m3 4v-8m3 5v-2"),
+    monoIcon("M13 3 6 13h5l-1 8 8-11h-5l1-7Z"), monoIcon("M12 3c3 5 6 8 6 12a6 6 0 1 1-12 0c0-4 3-7 6-12Z")
+  ];
   const mealIcons = [
     monoIcon("M4 13h16M6 13a6 6 0 0 1 12 0M3 17h18M12 3v3M5 6l2 2m12-2-2 2"),
     monoIcon("M5 3v6a3 3 0 0 0 6 0V3M8 3v18M17 3c-2 2-2 5-2 9h4M19 3v18"),
-    monoIcon("M3 13h18M5 13a7 7 0 0 1 14 0M12 4v2M4 17h16"),
+    monoIcon("M20 15a8.5 8.5 0 1 1-11-11 7 7 0 0 0 11 11Z"),
     monoIcon("M3 11h18a9 9 0 0 1-18 0ZM8 21h8M14 9l5-6")
   ];
   const num = new Intl.NumberFormat("fr-FR",{maximumFractionDigits:1});
@@ -99,11 +105,59 @@
         {duration:420,easing:"cubic-bezier(.2,.65,.3,1)"});
     }
   }
+  function nutrientArc(i,pct){
+    return `<svg class="nt-ring-svg" viewBox="0 0 100 100" aria-hidden="true"><circle class="nt-track" cx="50" cy="50" r="44"></circle><circle class="nt-arc" cx="50" cy="50" r="44" pathLength="100" data-nt-ring="${i}" data-pct="${pct}" style="opacity:${pct>0?1:0}" stroke-dasharray="${pct*100} 100"></circle></svg>`;
+  }
   function ring(i,used,target,missing){
     const diff=Math.round(target-used),pct=ringPct(used,target);
     const unit=i?"g":"kcal";
-    const caption = missing ? "incomplet" : diff>0 ? (i?"g restants":"kcal restantes") : diff<0 ? (i===1?"g au-dessus · atteint":unit+" au-dessus") : "objectif atteint";
-    return `<div style="--ring:${colors[i]}"><div class="nt-ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="nt-track" cx="50" cy="50" r="44"></circle><circle class="nt-arc" cx="50" cy="50" r="44" pathLength="100" data-nt-ring="${i}" data-pct="${pct}" style="opacity:${pct>0?1:0}" stroke-dasharray="${pct*100} 100"></circle></svg><div><strong>${missing?"—":fmt(Math.abs(diff))}</strong><small>${caption}</small></div></div>${i?`<div class="nt-ring-label">${labels[i]}</div>`:""}<div class="nt-caption nt-progress-summary">${missing?"≥ ":""}${fmt(used)} / ${fmt(target)} ${unit}</div></div>`;
+    const caption = missing ? "Données incomplètes" : diff>0 ? "restants" : diff<0 ? "au-dessus" : "objectif atteint";
+    if(i===0){
+      const label=missing?"Calories restantes":diff<0?"Calories au-dessus":"Calories restantes";
+      const percent=target>0?fmt(Math.round(100*used/target))+" %":"—";
+      return `<article class="nt-card nt-cal" style="--ring:${colors[i]}">
+        <div class="nt-cal-copy"><div class="nt-cal-label">${label}</div><div class="nt-cal-value">${missing?"—":fmt(Math.abs(diff))} <small>kcal</small></div>
+        <div class="nt-caption nt-progress-summary">${missing?"≥ ":""}${fmt(used)} consommées / ${fmt(target)} kcal</div></div>
+        <div class="nt-ring nt-cal-ring">${nutrientArc(i,pct)}<div class="nt-ring-center">${calorieIcon}<strong>${missing?"—":percent}</strong><small>${missing?"incomplet":"de la cible"}</small></div></div>
+      </article>`;
+    }
+    const balance=missing?'<span>Valeurs incomplètes</span>':diff===0?'<span>Objectif atteint</span>':`<strong>${fmt(Math.abs(diff))} g</strong> ${caption}`;
+    return `<article class="nt-card nt-macro" style="--ring:${colors[i]}"><div class="nt-macro-value">${missing?"≥ ":""}${fmt(used)} <small>g</small></div><div class="nt-ring-label">${labels[i]}</div>
+      <div class="nt-ring nt-macro-ring" aria-hidden="true">${nutrientArc(i,pct)}<div class="nt-ring-center">${macroIcons[i]}</div></div>
+      <div class="nt-macro-balance">${balance}</div><div class="nt-caption nt-macro-target">Cible : ${fmt(target)} ${unit}</div></article>`;
+  }
+  function weekCalendar(s,selected,today){
+    const weekday=(new Date(selected+"T12:00:00").getDay()+6)%7;
+    const weekStart=shift(selected,-weekday);
+    const previous=shift(selected,-7), next=shift(selected,7), nextWeek=shift(weekStart,7);
+    const names=["L","M","M","J","V","S","D"];
+    const fullDate = d=>new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
+    return `<section class="nt-calendar" aria-label="Calendrier de nutrition">
+      <div class="nt-calendar-header"><strong>${selected===today?"Aujourd’hui, "+dateLabel(today):dateLabel(selected)}</strong><div class="nt-calendar-controls">
+        <button type="button" class="nt-week-arrow" data-nt="day" data-value="${previous}" aria-label="Semaine précédente">‹</button>
+        ${selected!==today?'<button type="button" class="nt-week-today" data-nt="day" data-value="'+today+'">Aujourd’hui</button>':""}
+        <button type="button" class="nt-week-arrow" data-nt="day" data-value="${next>today?today:next}" aria-label="Semaine suivante" ${nextWeek>today?"disabled":""}>›</button>
+      </div></div>
+      <div class="nt-week">${names.map((name,i)=>{
+        const date=shift(weekStart,i),future=date>today, active=date===selected;
+        const t=totals(s.meals.filter(m=>m.day===date).flatMap(m=>m.entries)), pct=ringPct(t.values[0],s.goals[0]);
+        return `<button type="button" class="nt-day ${active?"is-selected":""}" data-nt="day" data-value="${date}" aria-pressed="${active}" aria-label="${esc(fullDate(date))}${future?" · à venir":t.missing[0]?" · données incomplètes":s.goals[0]?" · "+Math.round(t.values[0]/s.goals[0]*100)+" % de la cible":""}" ${future?"disabled":""}>
+          <span class="nt-day-ring" style="--day-progress:${pct*100}%"><span>${name}</span></span><span class="nt-day-number">${date.slice(-2)}</span>
+        </button>`;
+      }).join("")}</div></section>`;
+  }
+  function mealJournal(meals){
+    const rows = mealNames.flatMap((name,kind)=>{
+      const entries=meals.filter(m=>m.kind===kind);
+      if(!entries.length)return [`<button type="button" class="nt-meal nt-meal-empty" data-nt="newMeal" data-value="${kind}" aria-label="Ajouter : ${name}"><span class="nt-meal-icon" data-kind="${kind}" aria-hidden="true">${mealIcons[kind]}</span><span class="nt-meal-info"><strong>${name}</strong><small>Aucun repas enregistré</small></span><span class="nt-meal-kcal"><strong>—</strong><small>kcal</small></span><span class="nt-meal-chevron" aria-hidden="true">›</span></button>`];
+      return entries.map(m=>{
+        const t=totals(m.entries),foods=m.entries.map(e=>e.name).join(", ");
+        const detail=m.name===name?foods:name+" · "+foods;
+        return `<button type="button" class="nt-meal" data-nt="editMeal" data-value="${esc(m.id)}" aria-label="Modifier ${esc(m.name)}"><span class="nt-meal-icon" data-kind="${kind}" aria-hidden="true">${mealIcons[kind]}</span><span class="nt-meal-info"><strong>${esc(m.name)}</strong><small title="${esc(detail)}">${esc(detail)}</small></span><span class="nt-meal-kcal"><strong>${t.missing[0]?"≥ ":""}${fmt(t.values[0])}</strong><small>kcal</small></span><span class="nt-meal-chevron" aria-hidden="true">›</span></button>`;
+      });
+    });
+    return `<div class="nt-journal-head"><h3>Mes repas</h3><span>${meals.length} repas enregistré${meals.length===1?"":"s"}</span></div>
+      <div class="nt-journal">${rows.join("")}</div>`;
   }
   const measures = [["weight","Poids","kg",35,300],["waist","Tour de taille","cm",20,300],["arms","Tour de bras","cm",10,100],["thighs","Tour de cuisse","cm",20,120]];
   function measurements(s){
@@ -123,12 +177,14 @@
     const total=totals(meals.flatMap(m=>m.entries));
     const last=measurements(s).find(x=>Number.isFinite(x.weight))?.day;
     const due=s.frequency && (!last || days(today,last)>=s.frequency);
-    return `<div class="nt-stack"><div class="nt-between"><div><h2>Nutrition</h2></div>${button("Mes objectifs","editTargets")}</div>
-      <div class="nt-between">${button("‹","day","",shift(selected,-1))}<strong>${selected===today?"Aujourd’hui":dateLabel(selected)}</strong>${selected<today?button("›","day","",shift(selected,1)):'<span class="nt-date-spacer" aria-hidden="true"></span>'}</div>
-      <div class="nt-card nt-cal">${ring(0,total.values[0],s.goals[0],total.missing[0])}</div>
-      <div class="nt-card nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
-      <div class="nt-between"><h3>Mes repas</h3></div>${meals.length?meals.map(m=>{const t=totals(m.entries);return `<button type="button" class="nt-card nt-meal" data-nt="editMeal" data-value="${esc(m.id)}"><span aria-hidden="true">${mealIcons[m.kind]||mealIcons[1]}</span><span><strong>${esc(m.name)}</strong><small>${t.missing[0]?"≥ ":""}${fmt(t.values[0])} kcal · ${t.missing[1]?"≥ ":""}${fmt(t.values[1])} g de protéines</small></span><span aria-hidden="true">›</span></button>`}).join(""):`<div class="nt-card nt-sub">Aucun repas noté pour cette journée.</div>`}
-      <div class="nt-footer">${button("＋ Ajouter un repas","newMeal","nt-main")}${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
+    return `<div class="nt-stack nt-dashboard">
+      <div class="nt-dashboard-brand" aria-label="Elite Train">ELITE<span>TRAIN</span></div>
+      <div class="nt-dashboard-header"><h2>Nutrition</h2><button class="nt-btn nt-target-button" type="button" data-nt="editTargets">${targetIcon} Mes objectifs</button></div>
+      ${weekCalendar(s,selected,today)}
+      ${ring(0,total.values[0],s.goals[0],total.missing[0])}
+      <div class="nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
+      ${mealJournal(meals)}
+      <div class="nt-footer nt-dashboard-actions"><div class="nt-sticky-action">${button("＋ Ajouter un repas","newMeal","nt-main")}</div>${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
       <div class="nt-card nt-stack"><div class="nt-between"><h3>Poids et mensurations</h3>${button("Voir le bilan","review")}</div><p class="nt-sub">${due?"C’est le moment de noter ton poids.":last?"Dernière pesée : "+dateLabel(last)+".":"Tu peux noter ton poids si tu le souhaites."}</p>${button("Noter une mesure","weigh")}</div>${foot}</div>`;
   }
   function mealEditor(){
@@ -262,6 +318,11 @@
     draw=rerender;
     const root=document.querySelector(".nt"); if(!root)return;
     animateMealRings(root);
+    // Keep the journal action above the shared bottom nav, including its safe area.
+    if(root.querySelector(".nt-sticky-action")){
+      const nav=document.querySelector(".bottom-nav");
+      if(nav)root.style.setProperty("--nt-nav-clearance",Math.ceil(nav.getBoundingClientRect().height+8)+"px");
+    }
     root.onclick=e=>{
       const b=e.target.closest("[data-nt]");if(!b)return;
       if (b.disabled) return;
@@ -272,8 +333,8 @@
       if(a==="profile"){if(goalDraft)go("profile");return;}
       if(a==="manual"||a==="editTargets"){targetDraft=s.goals;go(a);return;}
       if(a==="home"){go("");return;}
-      if(a==="day"){day=v;go("today");return;}
-      if(a==="newMeal"){mealDraft={kind:1,name:"",entries:[]};go("meal");return;}
+      if(a==="day"){if(isDate(v)&&v<=dateKey()){day=v;go("today");}return;}
+      if(a==="newMeal"){const k=v!==""&&v!==undefined?Number(v):1;mealDraft={kind:Number.isInteger(k)&&k>=0&&k<mealNames.length?k:1,name:"",entries:[]};go("meal");return;}
       if(a==="editMeal"||a==="copyMeal"){
         const m=s.meals.find(x=>x.id===v);if(!m)return;
         mealDraft=JSON.parse(JSON.stringify(m));if(a==="copyMeal")delete mealDraft.id;go("meal");return;
