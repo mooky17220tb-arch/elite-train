@@ -32,8 +32,10 @@
   const dateLabel = d => new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
   const days = (a,b) => Math.round((Date.parse(a+"T12:00:00Z")-Date.parse(b+"T12:00:00Z"))/86400000);
   const shift = (key,n) => {const d=new Date(key+"T12:00:00");d.setDate(d.getDate()+n);return dateKey(d)};
-  const db = (window.EliteCiqual || []).map(([id,name,...values])=>({id,name,values,search:norm(name),words:queryWords(name)}));
-  const foodMap = new Map(db.map(food=>[food.id,food]));
+  const catalogRows = () => (Array.isArray(window.EliteCiqual)?window.EliteCiqual:[]).filter(row=>Array.isArray(row)&&row.length===6&&typeof row[1]==="string"&&row.slice(2).every(v=>v===null||(Number.isFinite(v)&&v>=0)));
+  const catalogFoods = () => catalogRows().map(([id,name,...values])=>({id:String(id),name,values,search:norm(name),words:queryWords(name)}));
+  let db = catalogFoods();
+  let foodMap = new Map(db.map(food=>[food.id,food]));
   const defaults = () => ({goals:null,profile:null,goal:"",meals:[],weigh:[],favorites:[],frequency:7,reviewFrom:null});
   const read = () => {
     try {
@@ -256,16 +258,17 @@
   }
   function recentFoods(s){
     const seen=new Set(),out=[];
-    for(const m of [...s.meals].reverse().sort((a,b)=>b.day.localeCompare(a.day))){
+    for(const m of s.meals.filter(m=>m&&Array.isArray(m.entries)).slice().reverse().sort((a,b)=>String(b.day||"").localeCompare(String(a.day||"")))){
       for(const e of [...m.entries].reverse()){
-        const k=foodKey(e);if(!seen.has(k)&&validFood(e)){seen.add(k);out.push(copyFood(e));}
+        if(!validFood(e))continue;
+        const k=foodKey(e);if(!seen.has(k)){seen.add(k);out.push(copyFood(e));}
       }
     }
     return out;
   }
   const commonFoodIds=["22010","22000","17270","17440","36017","36018","6250","6251","9810","9811","9100","9104","19724","12115","19041","19593","32140","7007","28902","16400","13005"];
-  let foodQuery="",foodTab="all",foodLimit=24;
-  function resetFoodPicker(s){foodQuery="";foodLimit=24;foodTab=s.favorites.length?"favorites":s.meals.length?"recent":"all";}
+  let foodQuery="",foodTab="all",foodLimit=24,catalogLoading=false,catalogError=false;
+  function resetFoodPicker(s){foodQuery="";foodLimit=24;foodTab=s.favorites.length?"favorites":recentFoods(s).length?"recent":"all";}
   function findReusableFood(key,s){
     const favored=s.favorites.find(e=>foodKey(e)===key),recent=recentFoods(s).find(e=>foodKey(e)===key),catalog=foodMap.get(key);
     return foodTab==="favorites"?favored||catalog||recent:foodTab==="recent"?recent||catalog||favored:catalog||favored||recent;
@@ -293,9 +296,20 @@
   function foodResults(q,s){
     const searched=queryWords(q).length>0;
     const source=foodTab==="favorites"?s.favorites:foodTab==="recent"?recentFoods(s):null;
-    let results=source?(searched?rankFoods(q,source):source):searched?findFoods(q,s):commonFoodIds.map(id=>foodMap.get(id)).filter(Boolean);
+    const common=commonFoodIds.map(id=>foodMap.get(id)).filter(Boolean);
+    const results=source?(searched?rankFoods(q,source):source):searched?findFoods(q,s):common;
     const title=foodTab==="favorites"?"Mes favoris":foodTab==="recent"?"Derniers aliments":searched?`${results.length} résultat${results.length===1?"":"s"}`:"Aliments courants";
-    return `<div class="nt-food-result-title">${title}</div>`+(results.length?results.slice(0,foodLimit).map(f=>foodRow(f,s)).join("")+(results.length>foodLimit?button("Voir plus de résultats","moreFood","nt-quiet"):""):`<p class="nt-sub nt-food-empty">${foodTab==="favorites"?"Aucun favori correspondant. Touche une étoile pour enregistrer un aliment.":foodTab==="recent"?"Aucun aliment récent correspondant.":'Aucun résultat dans Ciqual. Essaie un terme plus court ou ajoute ton produit depuis son étiquette.'}</p>`);
+    const unavailable=!db.length&&foodTab==="all"?`<p class="nt-sub nt-food-empty">${catalogLoading?"Chargement du catalogue…":catalogError?"Catalogue indisponible. Réessaie lorsque ta connexion est rétablie.":"Le catalogue n’est pas chargé."}</p>${catalogLoading?"":button("Recharger le catalogue","reloadCatalog","nt-quiet")}`:"";
+    let content=results.length?results.slice(0,foodLimit).map(f=>foodRow(f,s)).join("")+(results.length>foodLimit?button("Voir plus de résultats","moreFood","nt-quiet"):""):"";
+    if(!results.length&&!unavailable){
+      const empty=foodTab==="favorites"?"Aucun favori correspondant.":foodTab==="recent"?"Aucun aliment récent correspondant.":"Aucun résultat exact. Vérifie le nom, ou saisis un terme plus court.";
+      content=`<p class="nt-sub nt-food-empty">${empty}</p>`+(searched?button("Effacer la recherche","clearFoodSearch","nt-quiet"):source?button("Rechercher dans tous les aliments","showAllFood","nt-quiet"):"");
+      if(searched&&foodTab==="all"){
+        const nearby=nearbyFoods(q,s);
+        if(nearby.length)content+=`<div class="nt-food-result-title">Suggestions proches · vérifie la référence</div>`+nearby.slice(0,8).map(f=>foodRow(f,s)).join("");
+      }
+    }
+    return `<div class="nt-food-result-title">${title}</div>`+unavailable+content;
   }
   function portionRow(e,i,s){
     const unit=foodUnit(e),amount=amountFor(e),energy=e.values[0]===null?"—":fmt(e.values[0]*e.grams/100)+" kcal";
@@ -558,11 +572,29 @@
     return t.length>3&&/[sx]$/.test(t)?t.slice(0,-1):t;
   }
   function searchTokens(value){return queryWords(value).filter(t=>!stopWords.has(t)).map(tokenForm);}
-  const preparedSearch=new Map(db.map(food=>[food.id,{main:searchTokens(food.name),extra:(aliasWords.get(food.id)||[]).filter(t=>!stopWords.has(t)).map(tokenForm)}]));
+  const prepareSearch=foods=>new Map(foods.map(food=>[food.id,{main:searchTokens(food.name),extra:(aliasWords.get(food.id)||[]).filter(t=>!stopWords.has(t)).map(tokenForm)}]));
+  let preparedSearch=prepareSearch(db);
+  function refreshCatalog(){
+    const next=catalogFoods();
+    if(!next.length)return false;
+    db=next;foodMap=new Map(db.map(food=>[food.id,food]));preparedSearch=prepareSearch(db);return true;
+  }
+  function reloadCatalog(root){
+    if(catalogLoading)return;
+    const redraw=()=>searchInto(foodQuery,document.querySelector(".nt #nt-results"),true);
+    if(refreshCatalog()){catalogError=false;redraw();return;}
+    catalogLoading=true;catalogError=false;redraw();
+    const script=document.createElement("script");let finished=false;
+    const finish=()=>{if(finished)return;finished=true;clearTimeout(timer);catalogLoading=false;catalogError=!refreshCatalog();script.remove();redraw();};
+    script.onload=finish;script.onerror=finish;
+    const timer=setTimeout(finish,12000);
+    script.src="./ciqual.js?v=160&retry="+Date.now();
+    document.head.appendChild(script);
+  }
   function closeToken(a,b){
     if(a===b)return 0;
     if(/^\d/.test(a)||/^\d/.test(b))return Infinity;
-    if(a.length>=2&&b.startsWith(a)&&!["cru","cuit","dur"].includes(a))return a.length===2?3:1.2;
+    if(a.length>=1&&b.startsWith(a)&&!["cru","cuit","dur"].includes(a))return a.length===1?3.5:a.length===2?3:1.2;
     if(["cru","cuit","dur"].includes(a)||["cru","cuit","dur"].includes(b))return Infinity;
     if(a.length<4||b.length<3||Math.abs(a.length-b.length)>1)return Infinity;
     if(a.length===b.length){
@@ -610,9 +642,23 @@
     const all=[...new Map([...own,...db].map(f=>[foodKey(f),f])).values()];
     return [...new Map([...preferred,...rankFoods(value,all)].map(f=>[foodKey(f),f])).values()];
   }
-  function searchInto(q,el){
+  function nearbyFoods(value,s){
+    const terms=searchTokens(value);
+    if(terms.length<2)return [];
+    // Preserve explicit preparation and numeric values; do not imply that a generic food matches a specified variant.
+    const all=[...new Map([...s.favorites,...recentFoods(s),...db].map(f=>[foodKey(f),f])).values()];
+    const candidates=terms.flatMap((t,i)=>{
+      if(/^\d/.test(t)||["cru","cuit","dur"].includes(t))return [];
+      const remaining=terms.filter((_,j)=>i!==j);
+      if(!remaining.some(t=>t.length>=3&&!/^\d/.test(t)&&!["cru","cuit","dur"].includes(t)))return [];
+      return rankFoods(remaining.join(" "),all).slice(0,8);
+    });
+    return [...new Map(candidates.map(f=>[foodKey(f),f])).values()];
+  }
+  function searchInto(q,el,resetScroll=false){
     if(!el)return;
     el.innerHTML=foodResults(q,read());
+    if(resetScroll)el.scrollTop=0;
     const tabs=el.closest(".nt-food-picker")?.querySelectorAll('[data-nt="foodTab"]')||[];
     for(const tab of tabs)tab.setAttribute("aria-pressed",String(tab.dataset.value===foodTab));
   }
@@ -641,10 +687,16 @@
         const m=s.meals.find(x=>x.id===v);if(!m)return;
         mealDraft=JSON.parse(JSON.stringify(m));if(a==="copyMeal")delete mealDraft.id;resetFoodPicker(s);go("meal");return;
       }
-      if(a==="foodTab"||a==="moreFood"){
-        if(a==="foodTab"&&["all","favorites","recent"].includes(v)){foodTab=v;foodLimit=24;}
-        else if(a==="moreFood")foodLimit+=24;
-        searchInto(foodQuery,root.querySelector("#nt-results"));return;
+      if(a==="reloadCatalog"){reloadCatalog(root);return;}
+      if(["foodTab","moreFood","clearFoodSearch","showAllFood"].includes(a)){
+        if(a==="moreFood")foodLimit+=24;
+        else{
+          if(a==="foodTab"&&["all","favorites","recent"].includes(v))foodTab=v;
+          if(a==="showAllFood")foodTab="all";
+          foodQuery="";foodLimit=24;
+          const search=root.querySelector("#nt-food-search");if(search)search.value="";
+        }
+        searchInto(foodQuery,root.querySelector("#nt-results"),a!=="moreFood");return;
       }
       if(a==="toggleFavorite"){
         capture(root.querySelector("#nt-meal"));
@@ -703,7 +755,7 @@
         for(const [key] of measures) e.target.form.elements.namedItem(key).value=row?.[key]??"";
       }
       if(e.target.id==="nt-food-search"){
-        foodQuery=e.target.value;foodTab="all";foodLimit=24;searchInto(foodQuery,root.querySelector("#nt-results"));
+        foodQuery=e.target.value;foodTab="all";foodLimit=24;searchInto(foodQuery,root.querySelector("#nt-results"),true);
       }
       if(/^(?:grams|factor)\d+$/.test(e.target.name||"")){
         capture(e.target.form);root.querySelector("#nt-total").textContent=mealTotal();
@@ -715,6 +767,12 @@
         });
       }
       if(e.target.form?.id==="nt-profile") profileDraft={...Object.fromEntries(new FormData(e.target.form))};
+    };
+    root.onkeydown=e=>{if(e.target.id==="nt-food-search"&&e.key==="Enter")e.preventDefault();};
+    root.onsearch=e=>{
+      if(e.target.id==="nt-food-search"&&foodQuery!==e.target.value){
+        foodQuery=e.target.value;foodTab="all";foodLimit=24;searchInto(foodQuery,root.querySelector("#nt-results"),true);
+      }
     };
     root.onchange=e=>{
       if(e.target.matches('select[data-portion-index]')){
