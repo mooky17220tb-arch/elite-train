@@ -32,9 +32,48 @@
   const dateLabel = d => new Date(d+"T12:00:00").toLocaleDateString("fr-FR",{day:"numeric",month:"short"});
   const days = (a,b) => Math.round((Date.parse(a+"T12:00:00Z")-Date.parse(b+"T12:00:00Z"))/86400000);
   const shift = (key,n) => {const d=new Date(key+"T12:00:00");d.setDate(d.getDate()+n);return dateKey(d)};
+  // Manufacturer labels (per 100 g), not part of Ciqual. The flavour and measured scoop are specified.
+  const supplementProducts = [
+    {id:"sup-on-isolate-choc",name:"Whey isolate ON Gold Standard – chocolat",values:[366,83,4.5,1.4],dose:30,source:"https://www.optimumnutrition.com/fr-fr/products/gold-standard-100-isolate-whey-protein-powder-eu",keywords:"isolate whey isolat lactoserum protein optimum nutrition gold standard chocolat"},
+    {id:"sup-on-whey-choc",name:"Whey ON Gold Standard – Extreme Milk Chocolate",values:[371,74,6.8,4.5],dose:32,source:"https://www.optimumnutrition.com/fr-fr/products/gold-standard-100-whey-protein-powder-eu?variant=52105832268043",keywords:"whey protein poudre proteine lactoserum optimum nutrition gold standard chocolat"},
+    {id:"sup-on-whey-banana",name:"Whey ON Gold Standard – Banana Cream",values:[373,79,5.2,4],dose:30,source:"https://www.optimumnutrition.com/fr-fr/products/gold-standard-100-whey-protein-powder-eu?variant=52105832726795",keywords:"whey protein poudre proteine lactoserum optimum nutrition gold standard banane"},
+    {id:"sup-on-casein",name:"Caséine ON Gold Standard – Cookies & Cream",values:[355,73,9.6,2.5],dose:33,source:"https://www.optimumnutrition.com/fr-fr/products/gold-standard-100-casein-protein-powder-eu?variant=52105828237579",keywords:"caseine casein proteine poudre optimum nutrition gold standard cookie"},
+    {id:"sup-on-gainer",name:"Gainer ON Serious Mass – chocolat",values:[376,15,74,2.1],dose:168,source:"https://www.optimumnutrition.com/fr-fr/products/serious-mass-weight-gainer-protein-powder-eu?variant=52105829056779",keywords:"gainer mass prise masse poudre proteine optimum nutrition serious mass chocolat"}
+  ];
+  const supplementById=new Map(supplementProducts.map(x=>[x.id,x]));
+  // Templates don't invent a composition or a dosage; the consumer enters the value from their own label.
+  const supplementTemplates=[
+    ["whey","Whey (autre marque)","dosette","whey concentree protein lactoserum poudre",true],
+    ["isolate","Whey isolate (autre marque)","dosette","isolat isolate whey clear hydrolysee proteine",true],
+    ["caseine","Caséine (autre marque)","dosette","casein proteine poudre",true],
+    ["vegan","Protéines végétales", "dosette","vegan vegetal pois soja riz plant protein",true],
+    ["gainer","Gainer (autre marque)","dosette","mass prise de masse",true],
+    ["creatine","Créatine monohydrate","g","creatine monohydrate creapure micronisee",false],
+    ["bcaa","BCAA","dosette","acides amines leucine isoleucine valine",true],
+    ["eaa","EAA","dosette","acides amines essentiels",true],
+    ["glutamine","L-glutamine","g","glutamine",true],
+    ["collagene","Collagène","dosette","collagen peptides hydrolyse",true],
+    ["omega","Oméga-3","gélule","omega 3 epa dha epax huile poisson",true],
+    ["magnesium","Magnésium bisglycinate","gélule","magnesium bisglycinate citrate",false],
+    ["zinc","Zinc","gélule","zinc",false],
+    ["zma","ZMA","gélule","zma zinc magnesium b6",false],
+    ["d3k2","Vitamine D3 + K2","gélule","vit d vitamine d3 k2",false],
+    ["d3","Vitamine D3","goutte","vit d vitamine d3",false],
+    ["vitc","Vitamine C","comprimé","vit c acide ascorbique",false],
+    ["multi","Multivitamines","comprimé","vitamines mineraux multivitamine",false],
+    ["ashwa","Ashwagandha","gélule","ashwagandha ksm 66",false],
+    ["preworkout","Pré-workout","dosette","pre workout booster caffeine",true],
+    ["electrolytes","Électrolytes","dosette","electrolyte hydratation sels mineraux",true],
+    ["citrulline","L-citrulline","g","citrulline malate",true],
+    ["betaalanine","Bêta-alanine","g","beta alanine",true],
+    ["probiotic","Probiotiques","gélule","probiotique probiotic",false],
+    ["other","Autre complément alimentaire","portion","supplement complement alimentaire",true]
+  ].map(([id,name,unit,keywords,macroRelevant])=>({id:"template-"+id,name,unit,keywords,macroRelevant}));
+  const supplementUnits=[["dosette","Dosette"],["gélule","Gélule / capsule"],["comprimé","Comprimé"],["goutte","Goutte"],["g","Gramme"],["ml","Millilitre"],["portion","Portion"],["sachet","Sachet"]];
   const catalogRows = () => (Array.isArray(window.EliteCiqual)?window.EliteCiqual:[]).filter(row=>Array.isArray(row)&&row.length===6&&typeof row[1]==="string"&&row.slice(2).every(v=>v===null||(Number.isFinite(v)&&v>=0)));
   const catalogFoods = () => catalogRows().map(([id,name,...values])=>({id:String(id),name,values,search:norm(name),words:queryWords(name)}));
-  let db = catalogFoods();
+  let ciqualCount=catalogRows().length;
+  let db = [...catalogFoods(),...supplementProducts];
   let foodMap = new Map(db.map(food=>[food.id,food]));
   const defaults = () => ({goals:null,profile:null,goal:"",meals:[],weigh:[],favorites:[],frequency:7,reviewFrom:null});
   const read = () => {
@@ -44,6 +83,7 @@
     } catch {}
     return defaults();
   };
+  let supplementDraft=null;
   let chartMetric="",chartRange="all",measureDate="",view="",goalDraft="",profileDraft={},targetDraft=null,mealDraft=null,day="",draw=()=>{},error="";
   const page = () => view || (read().goals ? "today" : "goal");
   const write = (current,next) => {
@@ -56,7 +96,7 @@
   function notice(msg){ error=msg; const el=document.querySelector("#nt-error");if(el) el.textContent=msg; }
   const button = (text,action,cls="",value="") => `<button type="button" class="nt-btn ${cls}" data-nt="${action}" data-value="${esc(value)}">${esc(text)}</button>`;
   const heading = (title,sub="",step="") => `<div class="nt-top"><div>${step?`<div class="nt-flag">${step}</div>`:""}<h2>${title}</h2>${sub?`<p class="nt-sub">${sub}</p>`:""}</div></div>`;
-  const foot = `<p class="nt-sub">Aliments : <a href="https://doi.org/10.57745/RDMHWY" target="_blank" rel="noopener noreferrer">Anses, Ciqual 2025</a>. Portions usuelles estimées : <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA</a> et <a href="https://www.mangerbouger.fr/" target="_blank" rel="noopener noreferrer">Manger Bouger</a>. Poids réel et étiquette prioritaires. Données enregistrées sur cet appareil.</p>`;
+  const foot = `<p class="nt-sub">Aliments : <a href="https://doi.org/10.57745/RDMHWY" target="_blank" rel="noopener noreferrer">Anses, Ciqual 2025</a>. Portions usuelles estimées : <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">USDA</a> et <a href="https://www.mangerbouger.fr/" target="_blank" rel="noopener noreferrer">Manger Bouger</a>. Poids réel et étiquette prioritaires. Les références ON sont issues des fiches fabricant correspondantes. Les autres compléments sont à renseigner selon leur étiquette. Données enregistrées sur cet appareil.</p>`;
   const form = (id,inside) => `<form id="${id}" class="nt-stack">${inside}<p id="nt-error" class="nt-error" role="status">${esc(error)}</p></form>`;
   function options(items,value) {return items.map(([val,txt])=>`<option value="${val}" ${String(val)===String(value)?"selected":""}>${txt}</option>`).join("");}
   function input(label,name,val,min,max,step="any") {return `<label>${label}<input required type="number" inputmode="decimal" name="${name}" value="${esc(val)}" min="${min}" max="${max}" step="${step}"></label>`;}
@@ -89,9 +129,13 @@
     <button class="nt-btn nt-main">Enregistrer mes objectifs</button>${view==="editTargets"?button("Modifier mon profil ou mon objectif","editProfile"):""}${button("Retour",view==="manual"?(read().goals?"home":"goal"):view==="proposal"?"profile":"home","nt-quiet")}`);
   }
   function totals(entries){
-    const values=[0,0,0,0],missing=[false,false,false,false];
-    for(const entry of entries) entry.values.forEach((v,i)=>{ if(v===null) missing[i]=true;else values[i]+=v*entry.grams/100; });
-    return {values,missing};
+    const values=[0,0,0,0],missing=[false,false,false,false];let trackedOnly=0;
+    for(const entry of entries){
+      if(entry.supplement?.trackOnly){trackedOnly++;if(entry.supplement.macroRelevant)missing.fill(true);continue;}
+      const factor=entry.supplement?entry.supplement.quantity:entry.grams/100;
+      entry.values.forEach((v,i)=>{ if(v===null) missing[i]=true;else values[i]+=v*factor; });
+    }
+    return {values,missing,trackedOnly};
   }
   const ringPct = (used,target) => target ? Math.min(1,Math.max(0,used/target)) : 1;
   let mealRingMotion = null;
@@ -153,7 +197,7 @@
       const entries=meals.filter(m=>m.kind===kind);
       if(!entries.length)return [`<button type="button" class="nt-meal nt-meal-empty" data-nt="newMeal" data-value="${kind}" aria-label="Ajouter : ${name}"><span class="nt-meal-icon" data-kind="${kind}" aria-hidden="true">${mealIcons[kind]}</span><span class="nt-meal-info"><strong>${name}</strong><small>Aucun repas enregistré</small></span><span class="nt-meal-kcal"><strong>—</strong><small>kcal</small></span><span class="nt-meal-chevron" aria-hidden="true">›</span></button>`];
       return entries.map(m=>{
-        const t=totals(m.entries),foods=m.entries.map(e=>e.portion?portionText(amountFor(e),e.portion.short)+" · "+foodTitle(e):foodTitle(e)).join(", ");
+        const t=totals(m.entries),foods=m.entries.map(e=>e.supplement?portionText(e.supplement.quantity,e.supplement.unit)+" · "+foodTitle(e)+(e.supplement.trackOnly?" (suivi seul)":""):e.portion?portionText(amountFor(e),e.portion.short)+" · "+foodTitle(e):foodTitle(e)).join(", ");
         const detail=m.name===name?foods:name+" · "+foods;
         return `<button type="button" class="nt-meal" data-nt="editMeal" data-value="${esc(m.id)}" aria-label="Modifier ${esc(m.name)}"><span class="nt-meal-icon" data-kind="${kind}" aria-hidden="true">${mealIcons[kind]}</span><span class="nt-meal-info"><strong>${esc(m.name)}</strong><small title="${esc(detail)}">${esc(detail)}</small></span><span class="nt-meal-kcal"><strong>${t.missing[0]?"≥ ":""}${fmt(t.values[0])}</strong><small>kcal</small></span><span class="nt-meal-chevron" aria-hidden="true">›</span></button>`;
       });
@@ -183,6 +227,7 @@
       ${weekCalendar(s,selected,today)}
       ${ring(0,total.values[0],s.goals[0],total.missing[0])}
       <div class="nt-rings">${[1,2,3].map(i=>ring(i,total.values[i],s.goals[i],total.missing[i])).join("")}</div>
+      ${total.trackedOnly?`<p class="nt-sub">${total.trackedOnly} complément(s) suivi(s) sans valeurs, non inclus dans les macros.</p>`:""}
       ${mealJournal(meals)}
       <div class="nt-footer nt-dashboard-actions"><div class="nt-sticky-action">${button("＋ Ajouter un repas","newMeal","nt-main")}</div>${s.meals.length?button("Reprendre un repas","reuse","nt-quiet"):""}</div>
       ${progressCompact(s)}${foot}</div>`;
@@ -226,6 +271,7 @@
   setPortions("12115 12099",u("portion","Portion de fromage","portion",30));
   setPortions("15000 15041 15005 15054 15055",u("handful","Poignée (repère)","poignée",30));
   setPortions("13038 13151 13212",u("pot","Pot de compote (repère)","pot",100));
+  for(const product of supplementProducts)setPortions(product.id,u("scoop","Dosette (étiquette)","dosette",product.dose));
   const customUnit=u("custom","Portion personnalisée","portion",100);
   function portionOptions(e){
     let suggested=portionsById.get(String(e.id));
@@ -247,7 +293,8 @@
     return e;
   }
   const foodKey=e=>String(e.id||"manual:"+norm(e.name)+":"+JSON.stringify(e.values));
-  const copyFood=e=>({id:foodKey(e),name:e.name,values:[...e.values],grams:e.grams,...(e.portion?{portion:{...e.portion}}:{})});
+  const copyFood=e=>e.supplement?{id:foodKey(e),name:e.name,values:[...e.values],supplement:{...e.supplement}}:{id:foodKey(e),name:e.name,values:[...e.values],grams:e.grams,...(e.portion?{portion:{...e.portion}}:{})};
+  const savedFood=e=>!!e.supplement||Number.isFinite(e.grams);
   const roundAmount=n=>Math.round(n*10000)/10000;
   function foodUnit(e){return e.portion?{...e.portion,step:portionOptions(e).find(x=>x.key===e.portion.key)?.step||1}:gramUnit;}
   function amountFor(e){return e.portion?roundAmount(e.grams/e.portion.factor):e.grams;}
@@ -274,7 +321,7 @@
     return foodTab==="favorites"?favored||catalog||recent:foodTab==="recent"?recent||catalog||favored:catalog||favored||recent;
   }
   const starIcon=monoIcon("M12 3.5l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z");
-  const portionText=(amount,short)=>fmt(amount)+" "+(amount>1&&["œuf","pièce","pot","tranche","portion","poignée","verre","noisette","blanc","jaune"].includes(short)?short+"s":short);
+  const portionText=(amount,short)=>fmt(amount)+" "+(amount>1&&["œuf","pièce","pot","tranche","portion","poignée","verre","noisette","blanc","jaune","dosette","gélule","comprimé","goutte","sachet"].includes(short)?short+"s":short);
   const isFavorite=(s,e)=>s.favorites.some(f=>foodKey(f)===foodKey(e));
   function starButton(s,e,index=null){
     const active=isFavorite(s,e);
@@ -282,26 +329,31 @@
   }
   const foodTitle=f=>String(f.id)==="19724"?"Skyr nature (repère Ciqual)":f.name;
   function foodRow(f,s){
+    if(f.supplement){const sp=f.supplement,kcal=sp.trackOnly?"Suivi seul · non inclus dans les macros":fmt(f.values[0])+" kcal / "+sp.unit;return `<div class="nt-food-result"><button type="button" class="nt-food-pick" data-nt="pickFood" data-value="${esc(foodKey(f))}" aria-label="Ajouter ${esc(f.name)}"><span><strong>${esc(f.name)}</strong><small>${esc(kcal)} · ${esc(portionText(sp.quantity,sp.unit))}</small></span><i aria-hidden="true">＋</i></button>${starButton(s,f)}</div>`;}
     const e=Number.isFinite(f.grams)?f:defaultEntry(f),unit=foodUnit(e);
     const portionLabel=Number.isFinite(f.grams)?`${portionText(amountFor(e),unit.short)} · ${fmt(e.grams)} g`:unit.key==="g"?"":`1 ${unit.short} ≈ ${fmt(unit.factor)} g`;
     const kcal=f.values[0]===null?"—":fmt(f.values[0])+" kcal / 100 g";
-    return `<div class="nt-food-result"><button type="button" class="nt-food-pick" data-nt="pickFood" data-value="${esc(foodKey(f))}" aria-label="Ajouter ${esc(foodTitle(f))}"><span><strong>${esc(foodTitle(f))}</strong><small>${esc(kcal)}${portionLabel?" · "+esc(portionLabel):""}</small></span><i aria-hidden="true">＋</i></button>${starButton(s,f)}</div>`;
+    const label=supplementById.has(foodKey(f))?" · Étiquette fabricant":"";
+    return `<div class="nt-food-result"><button type="button" class="nt-food-pick" data-nt="pickFood" data-value="${esc(foodKey(f))}" aria-label="Ajouter ${esc(foodTitle(f))}"><span><strong>${esc(foodTitle(f))}</strong><small>${esc(kcal)}${portionLabel?" · "+esc(portionLabel):""}${label}</small></span><i aria-hidden="true">＋</i></button>${starButton(s,f)}</div>`;
   }
   function foodPicker(s){
     return `<div class="nt-card nt-stack nt-food-picker"><label>Rechercher un aliment<input id="nt-food-search" type="search" placeholder="Ex. œuf, huile olive, steak…" value="${esc(foodQuery)}" autocomplete="off" spellcheck="false"></label>
-      <div class="nt-food-tabs" aria-label="Filtres aliments">${[["all","Tous"],["favorites","★ Favoris"],["recent","Récents"]].map(([key,title])=>`<button type="button" class="nt-btn" data-nt="foodTab" data-value="${key}" aria-pressed="${foodTab===key}">${title}${key==="favorites"&&s.favorites.length?` · ${s.favorites.length}`:""}</button>`).join("")}</div>
+      <div class="nt-food-tabs" aria-label="Filtres aliments">${[["all","Tous"],["favorites","★ Favoris"],["recent","Récents"],["supplements","Compléments"]].map(([key,title])=>`<button type="button" class="nt-btn" data-nt="foodTab" data-value="${key}" aria-pressed="${foodTab===key}">${title}${key==="favorites"&&s.favorites.length?` · ${s.favorites.length}`:""}</button>`).join("")}</div>
       <div id="nt-results" class="nt-search-results" aria-live="polite">${foodResults(foodQuery,s)}</div>
       <p class="nt-sub">Une étoile et l’aliment reste dans tes favoris.</p>${button("Ajouter un aliment manuel","customFood","nt-quiet")}</div>`;
   }
+  function templateRow(t){return `<div class="nt-food-result"><button type="button" class="nt-food-pick" data-nt="pickSupplement" data-value="${esc(t.id)}" aria-label="Ajouter ${esc(t.name)}"><span><strong>${esc(t.name)}</strong><small>À personnaliser · ${esc(t.unit)} / étiquette</small></span><i aria-hidden="true">＋</i></button></div>`;}
+  function matchingTemplates(q){if(!queryWords(q).length)return supplementTemplates;return rankFoods(q,supplementTemplates.map(t=>({...t,name:t.name+" "+t.keywords}))).map(f=>supplementTemplates.find(t=>t.id===f.id));}
   function foodResults(q,s){
     const searched=queryWords(q).length>0;
-    const source=foodTab==="favorites"?s.favorites:foodTab==="recent"?recentFoods(s):null;
+    const source=foodTab==="favorites"?s.favorites:foodTab==="recent"?recentFoods(s):foodTab==="supplements"?[...supplementProducts,...s.favorites.filter(f=>f.supplement&&!supplementById.has(foodKey(f)))]:null;
     const common=commonFoodIds.map(id=>foodMap.get(id)).filter(Boolean);
     const results=source?(searched?rankFoods(q,source):source):searched?findFoods(q,s):common;
-    const title=foodTab==="favorites"?"Mes favoris":foodTab==="recent"?"Derniers aliments":searched?`${results.length} résultat${results.length===1?"":"s"}`:"Aliments courants";
-    const unavailable=!db.length&&foodTab==="all"?`<p class="nt-sub nt-food-empty">${catalogLoading?"Chargement du catalogue…":catalogError?"Catalogue indisponible. Réessaie lorsque ta connexion est rétablie.":"Le catalogue n’est pas chargé."}</p>${catalogLoading?"":button("Recharger le catalogue","reloadCatalog","nt-quiet")}`:"";
+    const templates=foodTab==="supplements"||foodTab==="all"&&searched?matchingTemplates(q):[];
+    const title=foodTab==="supplements"?"Compléments alimentaires":foodTab==="favorites"?"Mes favoris":foodTab==="recent"?"Derniers aliments":searched?`${results.length+templates.length} résultat${results.length+templates.length===1?"":"s"}`:"Aliments courants";
+    const unavailable=!ciqualCount&&foodTab==="all"?`<p class="nt-sub nt-food-empty">${catalogLoading?"Chargement du catalogue…":catalogError?"Catalogue indisponible. Réessaie lorsque ta connexion est rétablie.":"Le catalogue n’est pas chargé."}</p>${catalogLoading?"":button("Recharger le catalogue","reloadCatalog","nt-quiet")}`:"";
     let content=results.length?results.slice(0,foodLimit).map(f=>foodRow(f,s)).join("")+(results.length>foodLimit?button("Voir plus de résultats","moreFood","nt-quiet"):""):"";
-    if(!results.length&&!unavailable){
+    if(!results.length&&!templates.length&&!unavailable){
       const empty=foodTab==="favorites"?"Aucun favori correspondant.":foodTab==="recent"?"Aucun aliment récent correspondant.":"Aucun résultat exact. Vérifie le nom, ou saisis un terme plus court.";
       content=`<p class="nt-sub nt-food-empty">${empty}</p>`+(searched?button("Effacer la recherche","clearFoodSearch","nt-quiet"):source?button("Rechercher dans tous les aliments","showAllFood","nt-quiet"):"");
       if(searched&&foodTab==="all"){
@@ -309,15 +361,19 @@
         if(nearby.length)content+=`<div class="nt-food-result-title">Suggestions proches · vérifie la référence</div>`+nearby.slice(0,8).map(f=>foodRow(f,s)).join("");
       }
     }
+    if(templates.length)content+=`<div class="nt-food-result-title">Compléments à personnaliser</div>`+templates.map(templateRow).join("");
     return `<div class="nt-food-result-title">${title}</div>`+unavailable+content;
+
   }
   function portionRow(e,i,s){
+    if(e.supplement){const sp=e.supplement;return `<div class="nt-food-entry"><div class="nt-entry-head"><div><strong>${esc(e.name)}</strong><small class="nt-entry-energy" data-index="${i}">${sp.trackOnly?"Suivi seul":fmt(e.values[0]*sp.quantity)+" kcal"}</small></div>${starButton(s,e,i)}<button class="nt-btn nt-entry-remove" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div><div class="nt-entry-controls"><span>Unité : ${esc(sp.unit)}</span><div class="nt-portion-control"><span>Quantité</span><div class="nt-stepper"><button class="nt-btn" type="button" data-nt="supplementStep" data-index="${i}" data-value="-1" aria-label="Diminuer ${esc(e.name)}">−</button><input required aria-label="Quantité de ${esc(e.name)}" name="supplementQty${i}" type="number" min="0.0001" max="10000" step="any" inputmode="decimal" value="${sp.quantity}"><button class="nt-btn" type="button" data-nt="supplementStep" data-index="${i}" data-value="1" aria-label="Augmenter ${esc(e.name)}">+</button></div></div></div><p class="nt-sub nt-portion-hint" data-index="${i}">${sp.trackOnly?"Non inclus dans les calories et macros":esc(fmt(e.values[0])+" kcal par "+sp.unit+" · valeurs de ton étiquette")}</p></div>`;}
     const unit=foodUnit(e),amount=amountFor(e),energy=e.values[0]===null?"—":fmt(e.values[0]*e.grams/100)+" kcal";
+    const source=supplementById.get(foodKey(e));
     return `<div class="nt-food-entry"><div class="nt-entry-head"><div><strong>${esc(foodTitle(e))}</strong><small class="nt-entry-energy" data-index="${i}">${energy}</small></div>${starButton(s,e,i)}<button class="nt-btn nt-entry-remove" type="button" data-nt="removeFood" data-value="${i}" aria-label="Retirer ${esc(e.name)}">×</button></div>
       <div class="nt-entry-controls"><label>Unité<select name="unit${i}" data-portion-index="${i}">${portionOptions(e).map(o=>`<option value="${o.key}" ${o.key===unit.key?"selected":""}>${esc(o.label)}</option>`).join("")}</select></label>
       <div class="nt-portion-control"><span>Quantité</span><div class="nt-stepper"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="-1" aria-label="Diminuer ${esc(e.name)}">−</button><input required aria-label="Quantité de ${esc(e.name)} en ${esc(unit.label)}" type="number" inputmode="decimal" min="0.0001" max="${5000/unit.factor}" step="any" name="grams${i}" value="${amount}"><button class="nt-btn" type="button" data-nt="portionStep" data-index="${i}" data-value="1" aria-label="Augmenter ${esc(e.name)}">+</button></div></div></div>
       ${unit.key==="custom"?`<label class="nt-custom-portion">Poids d’une portion (g)<input required type="number" min="0.1" max="5000" step="any" name="factor${i}" inputmode="decimal" value="${unit.factor}"></label>`:""}
-      <p class="nt-sub nt-portion-hint" data-index="${i}">${unit.key==="g"?"Pesé en grammes":`1 ${esc(unit.short)} ≈ ${fmt(unit.factor)} g · Total : ${fmt(e.grams)} g`}</p></div>`;
+      <p class="nt-sub nt-portion-hint" data-index="${i}">${unit.key==="g"?"Pesé en grammes":`1 ${esc(unit.short)} ≈ ${fmt(unit.factor)} g · Total : ${fmt(e.grams)} g`}</p>${source?`<p class="nt-sub"><a href="${esc(source.source)}" target="_blank" rel="noopener noreferrer">Étiquette fabricant</a> · vérifie la saveur et la dose sur ton pot.</p>`:""}</div>`;
   }
   function mealEditor(){
     const s=read();
@@ -330,12 +386,16 @@
   }
   function mealTotal(){
     const t=totals(mealDraft.entries);
-    return t.values.map((x,i)=>(t.missing[i]?"≥ ":"")+fmt(x)+(i?" g "+labels[i].toLowerCase():" kcal")).join(" · ")+(t.missing.some(Boolean)?" · valeurs incomplètes":"");
+    return t.values.map((x,i)=>(t.missing[i]?"≥ ":"")+fmt(x)+(i?" g "+labels[i].toLowerCase():" kcal")).join(" · ")+(t.missing.some(Boolean)?" · valeurs incomplètes":"")+(t.trackedOnly?" · "+t.trackedOnly+" complément(s) suivi(s) seul(s)":"");
   }
   function customFood(){
     return heading("Aliment manuel","Recopie les valeurs pour 100 g depuis l’étiquette.")+
       form("nt-custom",`<div class="nt-card nt-stack"><label>Nom<input name="name" required maxlength="100"></label><div class="nt-grid">${labels.map((v,i)=>input(v+(i?" (g)":" (kcal)"),"n"+i,"",0,i?100:1000)).join("")}</div></div>
        <button class="nt-btn nt-main">Ajouter au repas</button>${button("Retour","backMeal","nt-quiet")}`);
+  }
+  function supplementEditor(){
+    const t=supplementDraft;
+    return heading("Ajouter un complément","Renseigne ton produit et la quantité réellement prise. Aucune dose recommandée n’est calculée.")+form("nt-supplement",`<div class="nt-card nt-stack"><label>Nom du produit (marque, saveur…)<input name="name" maxlength="100" required value="${esc(t.name)}"></label><div class="nt-grid"><label>Unité<select name="unit">${options(supplementUnits,t.unit)}</select></label>${input("Quantité prise","quantity",1,0.0001,10000)}</div><p class="nt-sub">Recopie les valeurs de ton étiquette. Choisis leur base de calcul.</p><label>Valeurs de l’étiquette<select name="basis"><option value="unit">Pour une unité (dosette, gélule…)</option><option value="100g">Pour 100 g</option></select></label><label>Poids d’une unité en g (si valeurs pour 100 g)<input type="number" name="unitWeight" inputmode="decimal" min="0.0001" max="5000" step="any" placeholder="Indiqué sur ton produit"></label><div class="nt-grid">${labels.map((v,i)=>`<label>${v}${i?" (g)":" (kcal)"}<input name="n${i}" type="number" inputmode="decimal" step="any" min="0" max="${i?1000:10000}" placeholder="Valeur de l’étiquette"></label>`).join("")}</div></div><button class="nt-btn nt-main" type="submit" name="mode" value="macros">Ajouter avec les valeurs</button><button class="nt-btn nt-quiet" type="submit" name="mode" value="track">Suivre la prise uniquement (sans valeurs)</button><p class="nt-sub">Le suivi seul ne compte pas les calories et macros. Pour une poudre protéinée ou une huile, renseigne les valeurs du produit.</p>${button("Retour","backMeal","nt-quiet")}`);
   }
   function recent(s){
     const seen=new Set(),recent=[...s.meals].reverse().filter(m=>{
@@ -484,7 +544,7 @@
     const s=read(),current=page();
     let content=({
       goal:()=>goalScreen(),profile:()=>profileScreen(),manual:()=>targetScreen(),proposal:()=>targetScreen(),editTargets:()=>targetScreen(),
-      today:()=>dashboard(s),meal:()=>mealEditor(),custom:()=>customFood(),reuse:()=>recent(s),weigh:()=>weighScreen(s),review:()=>reviewScreen(s)
+      today:()=>dashboard(s),meal:()=>mealEditor(),custom:()=>customFood(),supplement:()=>supplementEditor(),reuse:()=>recent(s),weigh:()=>weighScreen(s),review:()=>reviewScreen(s)
     }[current]||(()=>dashboard(s)))();
     return `<section class="nt nt-stack" aria-label="Nutrition">${content}</section>`;
   }
@@ -492,6 +552,7 @@
     if(!formEl||!mealDraft)return;
     const f=new FormData(formEl); mealDraft.kind=Number(f.get("kind"))||0;mealDraft.name=String(f.get("name")||"").trim();
     mealDraft.entries.forEach((e,i)=>{
+      if(e.supplement){const raw=f.get("supplementQty"+i),amount=Number(raw);if(raw!==null&&raw!==""&&Number.isFinite(amount)&&amount>0&&amount<=10000)e.supplement.quantity=amount;return;}
       const amount=Number(f.get("grams"+i)),raw=f.get("grams"+i);
       if(raw===null||raw===""||!Number.isFinite(amount)||amount<=0)return;
       const prevAmount=amountFor(e),unit=foodUnit(e);
@@ -572,12 +633,12 @@
     return t.length>3&&/[sx]$/.test(t)?t.slice(0,-1):t;
   }
   function searchTokens(value){return queryWords(value).filter(t=>!stopWords.has(t)).map(tokenForm);}
-  const prepareSearch=foods=>new Map(foods.map(food=>[food.id,{main:searchTokens(food.name),extra:(aliasWords.get(food.id)||[]).filter(t=>!stopWords.has(t)).map(tokenForm)}]));
+  const prepareSearch=foods=>new Map(foods.map(food=>[food.id,{main:searchTokens(food.name),extra:[...(aliasWords.get(food.id)||[]),...queryWords(food.keywords||"")].filter(t=>!stopWords.has(t)).map(tokenForm)}]));
   let preparedSearch=prepareSearch(db);
   function refreshCatalog(){
     const next=catalogFoods();
     if(!next.length)return false;
-    db=next;foodMap=new Map(db.map(food=>[food.id,food]));preparedSearch=prepareSearch(db);return true;
+    ciqualCount=next.length;db=[...next,...supplementProducts];foodMap=new Map(db.map(food=>[food.id,food]));preparedSearch=prepareSearch(db);return true;
   }
   function reloadCatalog(root){
     if(catalogLoading)return;
@@ -588,7 +649,7 @@
     const finish=()=>{if(finished)return;finished=true;clearTimeout(timer);catalogLoading=false;catalogError=!refreshCatalog();script.remove();redraw();};
     script.onload=finish;script.onerror=finish;
     const timer=setTimeout(finish,12000);
-    script.src="./ciqual.js?v=160&retry="+Date.now();
+    script.src="./ciqual.js?v=161&retry="+Date.now();
     document.head.appendChild(script);
   }
   function closeToken(a,b){
@@ -691,7 +752,7 @@
       if(["foodTab","moreFood","clearFoodSearch","showAllFood"].includes(a)){
         if(a==="moreFood")foodLimit+=24;
         else{
-          if(a==="foodTab"&&["all","favorites","recent"].includes(v))foodTab=v;
+          if(a==="foodTab"&&["all","favorites","recent","supplements"].includes(v))foodTab=v;
           if(a==="showAllFood")foodTab="all";
           foodQuery="";foodLimit=24;
           const search=root.querySelector("#nt-food-search");if(search)search.value="";
@@ -703,9 +764,15 @@
         const existing=s.favorites.find(x=>foodKey(x)===v);
         const e=b.dataset.index!==undefined?mealDraft.entries[Number(b.dataset.index)]:findReusableFood(v,s);
         if(!existing&&!e)return;
-        const favorites=existing?s.favorites.filter(x=>foodKey(x)!==v):[Number.isFinite(e.grams)?copyFood(e):defaultEntry(e),...s.favorites];
+        const favorites=existing?s.favorites.filter(x=>foodKey(x)!==v):[savedFood(e)?copyFood(e):defaultEntry(e),...s.favorites];
         if(write(s,{...s,favorites})){error="";draw();}
         return;
+      }
+      if(a==="pickSupplement"){
+        capture(root.querySelector("#nt-meal"));const t=supplementTemplates.find(t=>t.id===v);if(!t)return;supplementDraft=t;go("supplement");return;
+      }
+      if(a==="supplementStep"){
+        capture(root.querySelector("#nt-meal"));const i=Number(b.dataset.index),e=mealDraft.entries[i],field=root.querySelector("#nt-meal")?.elements.namedItem("supplementQty"+i);if(!field||!e?.supplement)return;const next=Math.max(Math.min(e.supplement.quantity,1),Math.min(10000,e.supplement.quantity+Number(v)));field.value=String(next);field.dispatchEvent(new Event("input",{bubbles:true}));return;
       }
       if(a==="portionStep"){
         capture(root.querySelector("#nt-meal"));
@@ -723,7 +790,7 @@
         if(a==="pickFood"){
           const f=findReusableFood(v,s);
           if(f){
-            const entry=Number.isFinite(f.grams)?copyFood(f):defaultEntry(f);
+            const entry=savedFood(f)?copyFood(f):defaultEntry(f);
             mealDraft.entries.push(entry);
           }
           foodQuery="";foodLimit=24;
@@ -757,9 +824,10 @@
       if(e.target.id==="nt-food-search"){
         foodQuery=e.target.value;foodTab="all";foodLimit=24;searchInto(foodQuery,root.querySelector("#nt-results"),true);
       }
-      if(/^(?:grams|factor)\d+$/.test(e.target.name||"")){
+      if(/^(?:grams|factor|supplementQty)\d+$/.test(e.target.name||"")){
         capture(e.target.form);root.querySelector("#nt-total").textContent=mealTotal();
         mealDraft.entries.forEach((entry,i)=>{
+          if(entry.supplement){const energy=root.querySelector('.nt-entry-energy[data-index="'+i+'"]');if(energy)energy.textContent=entry.supplement.trackOnly?"Suivi seul":fmt(entry.values[0]*entry.supplement.quantity)+" kcal";return;}
           const unit=foodUnit(entry),hint=root.querySelector('.nt-portion-hint[data-index="'+i+'"]'),energy=root.querySelector('.nt-entry-energy[data-index="'+i+'"]');
           if(hint)hint.textContent=unit.key==="g"?"Pesé en grammes":"1 "+unit.short+" ≈ "+fmt(unit.factor)+" g · Total : "+fmt(entry.grams)+" g";
           if(energy)energy.textContent=entry.values[0]===null?"—":fmt(entry.values[0]*entry.grams/100)+" kcal";
@@ -796,6 +864,18 @@
         if(write(s,{...s,goal:goalDraft||s.goal||"hold",profile:view==="proposal"?profileDraft:s.profile,goals:t,frequency:Number(f.get("frequency")),reviewFrom:dateKey()}))go("today");
         return;
       }
+      if(e.target.id==="nt-supplement"){
+        const name=String(f.get("name")||"").trim(),unit=String(f.get("unit")),quantity=Number(f.get("quantity")),trackOnly=e.submitter?.value==="track";
+        if(!name||!supplementUnits.some(([key])=>key===unit)||!Number.isFinite(quantity)||quantity<=0||quantity>10000){notice("Vérifie le nom, l’unité et la quantité.");return;}
+        const raw=labels.map((_,i)=>f.get("n"+i));let values=trackOnly?[null,null,null,null]:raw.map(Number);
+        if(!trackOnly&&(raw.some(v=>v===null||String(v).trim()==="")||values.some(v=>!Number.isFinite(v)||v<0))){notice("Renseigne les quatre valeurs par unité, ou choisis le suivi seul.");return;}
+        if(!trackOnly&&f.get("basis")==="100g"){
+          const weight=unit==="g"?1:Number(f.get("unitWeight"));
+          if(!Number.isFinite(weight)||weight<=0||weight>5000){notice("Indique le poids réel d’une unité pour convertir les valeurs pour 100 g.");return;}
+          values=values.map(v=>Math.round(v*weight*100)/10000);
+        }
+        mealDraft.entries.push({id:uid(),name,values,supplement:{unit,quantity,trackOnly,macroRelevant:supplementDraft.macroRelevant}});foodQuery="";foodLimit=24;foodTab="supplements";go("meal");return;
+      }
       if(e.target.id==="nt-custom"){
         const name=String(f.get("name")||"").trim();if(!name){notice("Saisis un nom pour cet aliment.");return;}
         mealDraft.entries.push({id:uid(),name,values:labels.map((_,i)=>Number(f.get("n"+i))),grams:100});go("meal");return;
@@ -829,11 +909,11 @@
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
   const isNonNegative = value => Number.isFinite(value) && value >= 0;
   const isVector = (value, check) => Array.isArray(value) && value.length === 4 && value.every(check);
-  const validFood = e => isObject(e) && typeof e.name === "string" && Number.isFinite(e.grams) && e.grams > 0 &&
-    isVector(e.values, v => v === null || isNonNegative(v)) &&
-    (e.portion===undefined || (isObject(e.portion) && typeof e.portion.key==="string" && typeof e.portion.label==="string" &&
+  const validFood = e => isObject(e) && typeof e.name === "string" && isVector(e.values, v => v === null || isNonNegative(v)) &&
+    (e.supplement!==undefined?(isObject(e.supplement)&&supplementUnits.some(([key])=>key===e.supplement.unit)&&Number.isFinite(e.supplement.quantity)&&e.supplement.quantity>0&&e.supplement.quantity<=10000&&typeof e.supplement.trackOnly==="boolean"&&typeof e.supplement.macroRelevant==="boolean"&&(e.supplement.trackOnly?e.values.every(v=>v===null):e.values.every(isNonNegative))):
+    (Number.isFinite(e.grams) && e.grams > 0 && (e.portion===undefined || (isObject(e.portion) && typeof e.portion.key==="string" && typeof e.portion.label==="string" &&
       typeof e.portion.short==="string" && Number.isFinite(e.portion.factor) && e.portion.factor>0 &&
-      Number.isFinite(e.portion.amount) && e.portion.amount>0));
+      Number.isFinite(e.portion.amount) && e.portion.amount>0))));
   const validMeal = m => isObject(m) && typeof m.id === "string" && m.id.length > 0 && isDate(m.day) &&
     Number.isInteger(m.kind) && m.kind >= 0 && m.kind < mealNames.length && typeof m.name === "string" &&
     Array.isArray(m.entries) && m.entries.length > 0 && m.entries.every(validFood);
@@ -863,7 +943,7 @@
     else localStorage.setItem(KEY,raw);
   }
   function resetView(){
-    view="";chartMetric="";chartRange="all";measureDate="";goalDraft="";profileDraft={};targetDraft=null;mealDraft=null;day="";error="";foodQuery="";foodTab="all";foodLimit=24;
+    view="";supplementDraft=null;chartMetric="";chartRange="all";measureDate="";goalDraft="";profileDraft={};targetDraft=null;mealDraft=null;day="";error="";foodQuery="";foodTab="all";foodLimit=24;
   }
   window.EliteNutrition={render,bind,page,backupRaw,backupSnapshot,validateBackup,restoreRaw,resetView};
 })();
